@@ -1,1 +1,43 @@
-# food-delivery-db
+# University Food Ordering and Delivery MVP
+
+A small, modular food ordering demo built with Python's standard library and SQLite.
+It is intended for a Databases course: the database schema and seed data are kept in
+`db/`, SQL/business operations are in `src/services.py`, and the CLI is in `src/cli.py`.
+No third-party packages are required.
+
+## Run
+
+From the repository root, run:
+
+```powershell
+python main.py
+```
+
+The application creates `food_delivery.db` on first run, executes the schema, loads
+the sample data if the store table is empty, and opens the role menu. Delete that
+database file to reset the demo.
+
+## Demo data and workflows
+
+- 3 stores, 10 products, 6 extra ingredients, 3 customers, and 2 couriers.
+- 3 completed sample orders, with saved prices, payments, deliveries, and reviews.
+- Customer: browse/filter stores, inspect product extras, place orders, and view history.
+- Store: inspect incoming order lines and extras, advance `Pending` → `Preparing` → `Ready`,
+  and change current menu prices without changing historical order snapshots.
+- Courier: view ready deliveries, self-assign, mark picked up, then mark delivered.
+- Analytics/Admin: view average store ratings and completed-order revenue, popular products
+  and extras, and average pickup-to-delivery time per courier.
+
+Demo customer, store, courier IDs and sample data are displayed in their respective menus;
+authentication is intentionally omitted.
+
+## Database design notes
+
+- `addresses` uses a `CHECK` constraint to require exactly one customer/store owner.
+- Foreign keys are enabled on every application connection.
+- `place_order` inserts the order, line items, selected extras, payment, and delivery in
+  one SQLite transaction. Errors roll the full operation back.
+- SQLite triggers recalculate `orders.total_amount` from line and extra price snapshots,
+  service fee, and delivery cost.
+- The default database path is `food_delivery.db` in the project root. Database access
+  functions accept an alternate path to support tests and other front ends.

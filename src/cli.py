@@ -1,0 +1,281 @@
+"""Small terminal interface for customer, store, courier, and admin demos."""
+
+from collections.abc import Callable
+import sqlite3
+from typing import Any
+
+from . import services
+
+
+def _show_rows(rows: list[Any], columns: list[tuple[str, str]]) -> None:
+    if not rows:
+        print("No records found.")
+        return
+    widths = [
+        max(len(header), *(len(str(row[key])) for row in rows))
+        for header, key in columns
+    ]
+    print(" | ".join(header.ljust(widths[index]) for index, (header, _) in enumerate(columns)))
+    print("-+-".join("-" * width for width in widths))
+    for row in rows:
+        print(" | ".join(
+            str(row[key]).ljust(widths[index])
+            for index, (_, key) in enumerate(columns)
+        ))
+
+
+def _read_int(prompt: str) -> int:
+    while True:
+        try:
+            return int(input(prompt).strip())
+        except ValueError:
+            print("Enter a whole number.")
+
+
+def _read_float(prompt: str) -> float:
+    while True:
+        try:
+            value = float(input(prompt).strip())
+            if value < 0:
+                raise ValueError
+            return value
+        except ValueError:
+            print("Enter a non-negative number.")
+
+
+def _choose_row(
+    rows: list[Any],
+    prompt: str,
+    key: str,
+    columns: list[tuple[str, str]] | None = None,
+) -> Any | None:
+    if not rows:
+        print("No records found.")
+        return None
+    _show_rows(rows, columns or [(str(key).replace("_", " ").title(), key)])
+    selected = _read_int(prompt)
+    return next((row for row in rows if row[key] == selected), None)
+
+
+def _with_errors(action: Callable[[], None]) -> None:
+    try:
+        action()
+    except (ValueError, KeyError, sqlite3.Error) as error:
+        print(f"Could not complete that action: {error}")
+
+
+def customer_menu() -> None:
+    customers = services.list_customers()
+    customer = _choose_row(customers, "Customer ID: ", "customer_id", [
+        ("Customer ID", "customer_id"), ("Name", "customer_name"), ("Email", "email"),
+    ])
+    if customer is None:
+        return
+
+    while True:
+        print("\nCustomer: 1) Browse stores  2) View order history  0) Back")
+        choice = input("> ").strip()
+        if choice == "0":
+            return
+        if choice == "1":
+            cuisine = input("Cuisine filter (blank for all): ").strip() or None
+            stores = services.list_stores(cuisine)
+            _show_rows(stores, [
+                ("Store ID", "store_id"), ("Name", "name"),
+                ("Cuisine", "cuisine_category"), ("Min order", "min_order"),
+            ])
+            store_id = input("Store ID to view/place order (blank to go back): ").strip()
+            if not store_id:
+                continue
+            if not any(store["store_id"] == store_id for store in stores):
+                print("Choose a store from the list.")
+                continue
+            menu = services.get_store_menu(store_id)
+            _show_rows(menu, [
+                ("Product ID", "product_id"), ("Product", "name"),
+                ("Category", "category"), ("Price", "current_price"),
+                ("Description", "description"),
+            ])
+            for product in menu:
+                extras = services.get_product_extras(product["product_id"])
+                if extras:
+                    print(f"Extras for {product['name']}:")
+                    _show_rows(extras, [
+                        ("Extra ID", "extra_id"), ("Name", "name"), ("Price", "current_price"),
+                    ])
+            if input("Place an order at this store? (y/N): ").strip().lower() != "y":
+                continue
+            items = []
+            while True:
+                product_id = _read_int("Product ID (0 to finish): ")
+                if product_id == 0:
+                    break
+                quantity = _read_int("Quantity: ")
+                available_extras = services.get_product_extras(product_id)
+                if available_extras:
+                    _show_rows(available_extras, [
+                        ("Extra ID", "extra_id"), ("Name", "name"), ("Price", "current_price"),
+                    ])
+                raw_extras = input("Extra IDs (comma-separated, blank for none): ").strip()
+                try:
+                    extra_ids = [int(value.strip()) for value in raw_extras.split(",") if value.strip()]
+                except ValueError:
+                    print("Invalid extra IDs; no extras added to this item.")
+                    extra_ids = []
+                items.append({
+                    "product_id": product_id,
+                    "quantity": quantity,
+                    "extra_ids": extra_ids,
+                })
+            addresses = services.get_customer_addresses(customer["customer_id"])
+            address = _choose_row(addresses, "Address ID: ", "address_id", [
+                ("Address ID", "address_id"), ("City", "city"), ("Street", "street"),
+                ("Number", "number"), ("Postal code", "postal_code"),
+            ])
+            if address is None:
+                continue
+            payment_method = input("Payment method (cash/card): ").strip().lower()
+            notes = input("Order notes (optional): ").strip()
+
+            def place() -> None:
+                order_id = services.place_order(
+                    customer["customer_id"],
+                    store_id,
+                    address["address_id"],
+                    items,
+                    payment_method,
+                    notes=notes,
+                )
+                print(f"Order #{order_id} placed. It is now Pending.")
+
+            _with_errors(place)
+        elif choice == "2":
+            history = services.get_order_history(customer["customer_id"])
+            _show_rows(history, [
+                ("Order ID", "order_id"), ("Store", "store_name"),
+                ("Date", "order_date"), ("Status", "status"),
+                ("Total", "total_amount"), ("Delivery address", "delivery_address_snapshot"),
+            ])
+        else:
+            print("Choose 0, 1, or 2.")
+
+
+def store_menu() -> None:
+    stores = services.list_stores()
+    _show_rows(stores, [("Store ID", "store_id"), ("Name", "name"), ("Cuisine", "cuisine_category")])
+    store_id = input("Store ID (blank to go back): ").strip()
+    if not store_id:
+        return
+    if not any(store["store_id"] == store_id for store in stores):
+        print("Store not found.")
+        return
+
+    while True:
+        print("\nStore: 1) Incoming orders  2) Advance order status  3) Update product price  0) Back")
+        choice = input("> ").strip()
+        if choice == "0":
+            return
+        if choice == "1":
+            orders = services.get_store_orders(store_id)
+            _show_rows(orders, [
+                ("Order ID", "order_id"), ("Customer", "customer_name"),
+                ("Date", "order_date"), ("Status", "status"), ("Total", "total_amount"),
+                ("Notes", "notes"),
+            ])
+            for order in orders:
+                print(f"Items in order #{order['order_id']}:")
+                _show_rows(services.get_order_items(order["order_id"]), [
+                    ("Product", "product_name"), ("Qty", "quantity"),
+                    ("Unit price", "unit_price_snapshot"), ("Extras", "extras"),
+                ])
+        elif choice == "2":
+            order_id = _read_int("Order ID: ")
+            new_status = input("New status (Preparing/Ready): ").strip().title()
+            _with_errors(lambda: services.update_order_status(store_id, order_id, new_status))
+        elif choice == "3":
+            menu = services.get_store_menu(store_id)
+            _show_rows(menu, [("Product ID", "product_id"), ("Product", "name"), ("Price", "current_price")])
+            product_id = _read_int("Product ID: ")
+            new_price = _read_float("New price: ")
+            _with_errors(lambda: services.update_product_price(store_id, product_id, new_price))
+        else:
+            print("Choose 0, 1, 2, or 3.")
+
+
+def courier_menu() -> None:
+    couriers = services.list_couriers()
+    courier = _choose_row(couriers, "Courier ID: ", "courier_id", [
+        ("Courier ID", "courier_id"), ("First name", "first_name"), ("Last name", "last_name"),
+    ])
+    if courier is None:
+        return
+    courier_id = courier["courier_id"]
+    while True:
+        print("\nCourier: 1) Ready deliveries  2) My deliveries  3) Assign delivery")
+        print("         4) Mark picked up  5) Mark delivered  0) Back")
+        choice = input("> ").strip()
+        if choice == "0":
+            return
+        if choice == "1":
+            _show_rows(services.list_ready_deliveries(), [
+                ("Delivery ID", "delivery_id"), ("Order ID", "order_id"),
+                ("Store", "store_name"), ("Address", "delivery_address_snapshot"),
+            ])
+        elif choice == "2":
+            _show_rows(services.get_courier_deliveries(courier_id), [
+                ("Delivery ID", "delivery_id"), ("Order ID", "order_id"),
+                ("Status", "status"), ("Store", "store_name"),
+                ("Address", "delivery_address_snapshot"),
+            ])
+        elif choice == "3":
+            delivery_id = _read_int("Delivery ID: ")
+            _with_errors(lambda: services.assign_delivery(delivery_id, courier_id))
+        elif choice in {"4", "5"}:
+            delivery_id = _read_int("Delivery ID: ")
+            new_status = "Picked Up" if choice == "4" else "Delivered"
+            _with_errors(
+                lambda: services.update_delivery_status(delivery_id, courier_id, new_status)
+            )
+        else:
+            print("Choose an option from 0 to 5.")
+
+
+def analytics_menu() -> None:
+    analytics = services.get_analytics()
+    print("\nTop stores by rating and completed-order revenue")
+    _show_rows(analytics["top_stores"], [
+        ("Store", "name"), ("Avg rating", "average_rating"), ("Revenue", "total_revenue"),
+    ])
+    print("\nMost popular products and extras")
+    _show_rows(analytics["popular_items"], [
+        ("Type", "item_type"), ("Item", "item_name"), ("Times ordered", "times_ordered"),
+    ])
+    print("\nAverage delivery time by courier")
+    _show_rows(analytics["delivery_times"], [
+        ("Courier", "courier_name"), ("Avg minutes", "average_delivery_minutes"),
+        ("Completed", "completed_deliveries"),
+    ])
+
+
+def run_cli() -> None:
+    while True:
+        print("\n=== University Food Ordering Demo ===")
+        print("1) Customer  2) Store  3) Courier  4) Analytics/Admin  0) Exit")
+        choice = input("> ").strip()
+        if choice == "0":
+            print("Goodbye.")
+            return
+        actions: dict[str, Callable[[], None]] = {
+            "1": customer_menu,
+            "2": store_menu,
+            "3": courier_menu,
+            "4": analytics_menu,
+        }
+        action = actions.get(choice)
+        if action is None:
+            print("Choose an option from 0 to 4.")
+            continue
+        try:
+            action()
+        except (ValueError, KeyError, sqlite3.Error) as error:
+            print(f"Could not complete that action: {error}")
