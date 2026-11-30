@@ -9,19 +9,28 @@ from . import services
 
 def _show_rows(rows: list[Any], columns: list[tuple[str, str]]) -> None:
     if not rows:
-        print("No records found.")
+        print("\nNo records found.\n")
         return
     widths = [
         max(len(header), *(len(str(row[key])) for row in rows))
         for header, key in columns
     ]
-    print(" | ".join(header.ljust(widths[index]) for index, (header, _) in enumerate(columns)))
-    print("-+-".join("-" * width for width in widths))
+    border = "+" + "+".join("-" * (width + 2) for width in widths) + "+"
+
+    print()
+    print(border)
+    print("| " + " | ".join(
+        header.ljust(widths[index])
+        for index, (header, _) in enumerate(columns)
+    ) + " |")
+    print(border)
     for row in rows:
-        print(" | ".join(
+        print("| " + " | ".join(
             str(row[key]).ljust(widths[index])
             for index, (_, key) in enumerate(columns)
-        ))
+        ) + " |")
+    print(border)
+    print()
 
 
 def _read_int(prompt: str) -> int:
@@ -78,6 +87,9 @@ def customer_menu() -> None:
         if choice == "0":
             return
         if choice == "1":
+            available_stores = services.list_stores()
+            cuisines = sorted({store["cuisine_category"] for store in available_stores})
+            print(f"Available cuisines: {', '.join(cuisines) if cuisines else 'None'}")
             cuisine = input("Cuisine filter (blank for all): ").strip() or None
             stores = services.list_stores(cuisine)
             _show_rows(stores, [
@@ -107,9 +119,14 @@ def customer_menu() -> None:
                 continue
             items = []
             while True:
-                product_id = _read_int("Product ID (0 to finish): ")
-                if product_id == 0:
+                raw_product_id = input("Product ID (press Enter or 0 to finish): ").strip()
+                if not raw_product_id or raw_product_id == "0":
                     break
+                try:
+                    product_id = int(raw_product_id)
+                except ValueError:
+                    print("Enter a whole-number product ID, or press Enter to finish.")
+                    continue
                 quantity = _read_int("Quantity: ")
                 available_extras = services.get_product_extras(product_id)
                 if available_extras:
@@ -189,9 +206,23 @@ def store_menu() -> None:
                     ("Unit price", "unit_price_snapshot"), ("Extras", "extras"),
                 ])
         elif choice == "2":
-            order_id = _read_int("Order ID: ")
-            new_status = input("New status (Preparing/Ready): ").strip().title()
-            _with_errors(lambda: services.update_order_status(store_id, order_id, new_status))
+            orders = services.get_store_orders(store_id)
+            order = _choose_row(orders, "Order ID: ", "order_id", [
+                ("Order ID", "order_id"), ("Customer", "customer_name"),
+                ("Status", "status"),
+            ])
+            if order is None:
+                continue
+            next_status = {"Pending": "Preparing", "Preparing": "Ready"}.get(order["status"])
+            if next_status is None:
+                print(f"Order #{order['order_id']} is already Ready.")
+                continue
+            print(f"Next status for order #{order['order_id']}: {next_status}")
+            confirmation = input("Apply this status? (Y/n): ").strip().lower()
+            if confirmation in {"", "y", "yes"}:
+                _with_errors(
+                    lambda: services.update_order_status(store_id, order["order_id"], next_status)
+                )
         elif choice == "3":
             menu = services.get_store_menu(store_id)
             _show_rows(menu, [("Product ID", "product_id"), ("Product", "name"), ("Price", "current_price")])
@@ -228,14 +259,29 @@ def courier_menu() -> None:
                 ("Address", "delivery_address_snapshot"),
             ])
         elif choice == "3":
-            delivery_id = _read_int("Delivery ID: ")
-            _with_errors(lambda: services.assign_delivery(delivery_id, courier_id))
+            deliveries = services.list_ready_deliveries()
+            delivery = _choose_row(deliveries, "Delivery ID to assign: ", "delivery_id", [
+                ("Delivery ID", "delivery_id"), ("Order ID", "order_id"),
+                ("Store", "store_name"), ("Address", "delivery_address_snapshot"),
+            ])
+            if delivery is not None:
+                _with_errors(
+                    lambda: services.assign_delivery(delivery["delivery_id"], courier_id)
+                )
         elif choice in {"4", "5"}:
             delivery_id = _read_int("Delivery ID: ")
             new_status = "Picked Up" if choice == "4" else "Delivered"
-            _with_errors(
-                lambda: services.update_delivery_status(delivery_id, courier_id, new_status)
-            )
+
+            def update_status() -> None:
+                services.update_delivery_status(delivery_id, courier_id, new_status)
+                if new_status == "Delivered":
+                    print(
+                        f"Success: Delivery #{delivery_id} delivered; its order is now Completed."
+                    )
+                else:
+                    print(f"Success: Delivery #{delivery_id} marked as picked up.")
+
+            _with_errors(update_status)
         else:
             print("Choose an option from 0 to 5.")
 
