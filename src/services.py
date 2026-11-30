@@ -1,0 +1,488 @@
+"""Business operations and parameterized SQL for the CLI and future UIs."""
+
+from pathlib import Path
+import sqlite3
+from typing import Any, Iterable
+
+from .database import DEFAULT_DATABASE_PATH, connect_database
+
+
+SERVICE_FEE = 0.50
+DELIVERY_COST = 2.50
+
+
+def list_customers(database_path: str | Path = DEFAULT_DATABASE_PATH) -> list[sqlite3.Row]:
+    with connect_database(database_path) as connection:
+        return connection.execute(
+            """
+            SELECT customer_id, first_name || ' ' || last_name AS customer_name, email
+            FROM customers
+            ORDER BY last_name, first_name
+            """
+        ).fetchall()
+
+
+def list_stores(
+    cuisine: str | None = None,
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> list[sqlite3.Row]:
+    query = """
+        SELECT store_id, name, cuisine_category, min_order, open_time, close_time
+        FROM stores
+    """
+    parameters: tuple[Any, ...] = ()
+    if cuisine:
+        query += " WHERE cuisine_category LIKE ? COLLATE NOCASE"
+        parameters = (f"%{cuisine}%",)
+    query += " ORDER BY name"
+    with connect_database(database_path) as connection:
+        return connection.execute(query, parameters).fetchall()
+
+
+def get_store_menu(
+    store_id: str,
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> list[sqlite3.Row]:
+    with connect_database(database_path) as connection:
+        return connection.execute(
+            """
+            SELECT p.product_id, p.name, c.name AS category, p.current_price,
+                   p.discount, p.description
+            FROM products AS p
+            JOIN categories AS c ON c.category_id = p.category_id
+            WHERE p.store_id = ?
+            ORDER BY c.name, p.name
+            """,
+            (store_id,),
+        ).fetchall()
+
+
+def get_product_extras(
+    product_id: int,
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> list[sqlite3.Row]:
+    with connect_database(database_path) as connection:
+        return connection.execute(
+            """
+            SELECT e.extra_id, e.name, e.current_price
+            FROM product_extras AS pe
+            JOIN extra_ingredients AS e ON e.extra_id = pe.extra_id
+            WHERE pe.product_id = ?
+            ORDER BY e.name
+            """,
+            (product_id,),
+        ).fetchall()
+
+
+def place_order(
+    customer_id: int,
+    store_id: str,
+    address_id: int,
+    items: Iterable[dict[str, Any]],
+    payment_method: str,
+    *,
+    notes: str = "",
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> int:
+    """Place the full order in one atomic transaction and return its ID."""
+    if payment_method not in {"cash", "card"}:
+        raise ValueError("Payment method must be 'cash' or 'card'.")
+    item_list = list(items)
+    if not item_list:
+        raise ValueError("An order must contain at least one product.")
+
+    with connect_database(database_path) as connection:
+        with connection:
+            address = connection.execute(
+                """
+                SELECT city, street, number, postal_code
+                FROM addresses
+                WHERE address_id = ? AND customer_id = ? AND store_id IS NULL
+                """,
+                (address_id, customer_id),
+            ).fetchone()
+            if address is None:
+                raise ValueError("The selected delivery address does not belong to this customer.")
+
+            if connection.execute(
+                "SELECT 1 FROM stores WHERE store_id = ?", (store_id,)
+            ).fetchone() is None:
+                raise ValueError("Store not found.")
+
+            address_snapshot = (
+                f"{address['street']} {address['number']}, "
+                f"{address['city']}, {address['postal_code']}"
+            )
+            cursor = connection.execute(
+                """
+                INSERT INTO orders
+                    (customer_id, store_id, service_fee, delivery_address_snapshot, notes)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (customer_id, store_id, SERVICE_FEE, address_snapshot, notes),
+            )
+            order_id = int(cursor.lastrowid)
+
+            for item in item_list:
+                product_id = int(item["product_id"])
+                quantity = int(item["quantity"])
+                if quantity <= 0:
+                    raise ValueError("Product quantity must be greater than zero.")
+                product = connection.execute(
+                    """
+                    SELECT current_price
+                    FROM products
+                    WHERE product_id = ? AND store_id = ?
+                    """,
+                    (product_id, store_id),
+                ).fetchone()
+                if product is None:
+                    raise ValueError(f"Product {product_id} is not available from this store.")
+
+                line_cursor = connection.execute(
+                    """
+                    INSERT INTO order_lines
+                        (order_id, product_id, quantity, unit_price_snapshot)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (order_id, product_id, quantity, product["current_price"]),
+                )
+                line_id = int(line_cursor.lastrowid)
+
+                extra_ids = list(dict.fromkeys(int(extra_id) for extra_id in item.get("extra_ids", [])))
+                for extra_id in extra_ids:
+                    extra = connection.execute(
+                        """
+                        SELECT e.current_price
+                        FROM extra_ingredients AS e
+                        JOIN product_extras AS pe ON pe.extra_id = e.extra_id
+                        WHERE pe.product_id = ? AND e.extra_id = ?
+                        """,
+                        (product_id, extra_id),
+                    ).fetchone()
+                    if extra is None:
+                        raise ValueError(
+                            f"Extra {extra_id} is not available for product {product_id}."
+                        )
+                    connection.execute(
+                        """
+                        INSERT INTO order_line_extras
+                            (line_id, extra_id, extra_price_snapshot)
+                        VALUES (?, ?, ?)
+                        """,
+                        (line_id, extra_id, extra["current_price"]),
+                    )
+
+            connection.execute(
+                """
+                INSERT INTO payments (order_id, method, provider, status)
+                VALUES (?, ?, ?, 'Pending')
+                """,
+                (order_id, payment_method, "DemoPay" if payment_method == "card" else "Cash on delivery"),
+            )
+            connection.execute(
+                """
+                INSERT INTO deliveries (order_id, delivery_cost, status)
+                VALUES (?, ?, 'Pending')
+                """,
+                (order_id, DELIVERY_COST),
+            )
+            return order_id
+
+
+def get_customer_addresses(
+    customer_id: int,
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> list[sqlite3.Row]:
+    with connect_database(database_path) as connection:
+        return connection.execute(
+            """
+            SELECT address_id, city, street, number, postal_code
+            FROM addresses
+            WHERE customer_id = ? AND store_id IS NULL
+            ORDER BY address_id
+            """,
+            (customer_id,),
+        ).fetchall()
+
+
+def get_order_history(
+    customer_id: int,
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> list[sqlite3.Row]:
+    with connect_database(database_path) as connection:
+        return connection.execute(
+            """
+            SELECT o.order_id, s.name AS store_name, o.order_date, o.status,
+                   o.total_amount, o.delivery_address_snapshot
+            FROM orders AS o
+            JOIN stores AS s ON s.store_id = o.store_id
+            WHERE o.customer_id = ?
+            ORDER BY o.order_date DESC, o.order_id DESC
+            """,
+            (customer_id,),
+        ).fetchall()
+
+
+def get_store_orders(
+    store_id: str,
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> list[sqlite3.Row]:
+    with connect_database(database_path) as connection:
+        return connection.execute(
+            """
+            SELECT o.order_id, o.order_date, o.status, o.notes, o.total_amount,
+                   c.first_name || ' ' || c.last_name AS customer_name
+            FROM orders AS o
+            JOIN customers AS c ON c.customer_id = o.customer_id
+            WHERE o.store_id = ? AND o.status IN ('Pending', 'Preparing', 'Ready')
+            ORDER BY o.order_date, o.order_id
+            """,
+            (store_id,),
+        ).fetchall()
+
+
+def get_order_items(
+    order_id: int,
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> list[sqlite3.Row]:
+    with connect_database(database_path) as connection:
+        return connection.execute(
+            """
+            SELECT p.name AS product_name, ol.quantity, ol.unit_price_snapshot,
+                   COALESCE(GROUP_CONCAT(e.name, ', '), '') AS extras
+            FROM order_lines AS ol
+            JOIN products AS p ON p.product_id = ol.product_id
+            LEFT JOIN order_line_extras AS ole ON ole.line_id = ol.line_id
+            LEFT JOIN extra_ingredients AS e ON e.extra_id = ole.extra_id
+            WHERE ol.order_id = ?
+            GROUP BY ol.line_id
+            ORDER BY ol.line_id
+            """,
+            (order_id,),
+        ).fetchall()
+
+
+def update_order_status(
+    store_id: str,
+    order_id: int,
+    new_status: str,
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> None:
+    transitions = {"Pending": "Preparing", "Preparing": "Ready"}
+    with connect_database(database_path) as connection:
+        with connection:
+            row = connection.execute(
+                "SELECT status FROM orders WHERE order_id = ? AND store_id = ?",
+                (order_id, store_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError("Order not found for this store.")
+            if transitions.get(row["status"]) != new_status:
+                raise ValueError(f"Cannot change order status from {row['status']} to {new_status}.")
+            connection.execute(
+                "UPDATE orders SET status = ? WHERE order_id = ?",
+                (new_status, order_id),
+            )
+
+
+def update_product_price(
+    store_id: str,
+    product_id: int,
+    new_price: float,
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> None:
+    if new_price < 0:
+        raise ValueError("Price cannot be negative.")
+    with connect_database(database_path) as connection:
+        with connection:
+            cursor = connection.execute(
+                """
+                UPDATE products SET current_price = ?
+                WHERE product_id = ? AND store_id = ?
+                """,
+                (new_price, product_id, store_id),
+            )
+            if cursor.rowcount == 0:
+                raise ValueError("Product not found for this store.")
+
+
+def list_ready_deliveries(
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> list[sqlite3.Row]:
+    with connect_database(database_path) as connection:
+        return connection.execute(
+            """
+            SELECT d.delivery_id, d.order_id, s.name AS store_name,
+                   o.delivery_address_snapshot, d.status
+            FROM deliveries AS d
+            JOIN orders AS o ON o.order_id = d.order_id
+            JOIN stores AS s ON s.store_id = o.store_id
+            WHERE o.status = 'Ready'
+              AND d.status = 'Pending'
+              AND d.courier_id IS NULL
+            ORDER BY o.order_date
+            """
+        ).fetchall()
+
+
+def list_couriers(database_path: str | Path = DEFAULT_DATABASE_PATH) -> list[sqlite3.Row]:
+    with connect_database(database_path) as connection:
+        return connection.execute(
+            "SELECT courier_id, first_name, last_name FROM couriers ORDER BY courier_id"
+        ).fetchall()
+
+
+def assign_delivery(
+    delivery_id: int,
+    courier_id: int,
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> None:
+    with connect_database(database_path) as connection:
+        with connection:
+            cursor = connection.execute(
+                """
+                UPDATE deliveries
+                SET courier_id = ?, status = 'Assigned', assigned_at = CURRENT_TIMESTAMP
+                WHERE delivery_id = ? AND status = 'Pending' AND courier_id IS NULL
+                  AND order_id IN (SELECT order_id FROM orders WHERE status = 'Ready')
+                """,
+                (courier_id, delivery_id),
+            )
+            if cursor.rowcount == 0:
+                raise ValueError("Delivery is no longer available or the order is not ready.")
+
+
+def get_courier_deliveries(
+    courier_id: int,
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> list[sqlite3.Row]:
+    with connect_database(database_path) as connection:
+        return connection.execute(
+            """
+            SELECT d.delivery_id, d.order_id, d.status, s.name AS store_name,
+                   o.delivery_address_snapshot
+            FROM deliveries AS d
+            JOIN orders AS o ON o.order_id = d.order_id
+            JOIN stores AS s ON s.store_id = o.store_id
+            WHERE d.courier_id = ? AND d.status IN ('Assigned', 'Picked Up')
+            ORDER BY d.assigned_at
+            """,
+            (courier_id,),
+        ).fetchall()
+
+
+def update_delivery_status(
+    delivery_id: int,
+    courier_id: int,
+    new_status: str,
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> None:
+    with connect_database(database_path) as connection:
+        with connection:
+            delivery = connection.execute(
+                """
+                SELECT status, order_id FROM deliveries
+                WHERE delivery_id = ? AND courier_id = ?
+                """,
+                (delivery_id, courier_id),
+            ).fetchone()
+            if delivery is None:
+                raise ValueError("Delivery not found for this courier.")
+            if delivery["status"] == "Assigned" and new_status == "Picked Up":
+                connection.execute(
+                    """
+                    UPDATE deliveries
+                    SET status = 'Picked Up', picked_up_at = CURRENT_TIMESTAMP
+                    WHERE delivery_id = ?
+                    """,
+                    (delivery_id,),
+                )
+                return
+            if delivery["status"] == "Picked Up" and new_status == "Delivered":
+                connection.execute(
+                    """
+                    UPDATE deliveries
+                    SET status = 'Delivered', completed_at = CURRENT_TIMESTAMP
+                    WHERE delivery_id = ?
+                    """,
+                    (delivery_id,),
+                )
+                connection.execute(
+                    "UPDATE orders SET status = 'Completed' WHERE order_id = ?",
+                    (delivery["order_id"],),
+                )
+                return
+            raise ValueError(
+                f"Cannot change delivery status from {delivery['status']} to {new_status}."
+            )
+
+
+def get_analytics(
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> dict[str, list[sqlite3.Row]]:
+    with connect_database(database_path) as connection:
+        top_stores = connection.execute(
+            """
+            WITH revenue AS (
+                SELECT store_id, SUM(total_amount) AS total_revenue
+                FROM orders
+                WHERE status = 'Completed'
+                GROUP BY store_id
+            ),
+            ratings AS (
+                SELECT store_id, AVG(rating) AS average_rating
+                FROM reviews
+                GROUP BY store_id
+            )
+            SELECT s.store_id, s.name,
+                   COALESCE(r.average_rating, 0) AS average_rating,
+                   COALESCE(v.total_revenue, 0) AS total_revenue
+            FROM stores AS s
+            LEFT JOIN ratings AS r ON r.store_id = s.store_id
+            LEFT JOIN revenue AS v ON v.store_id = s.store_id
+            ORDER BY average_rating DESC, total_revenue DESC
+            """
+        ).fetchall()
+
+        popular_items = connection.execute(
+            """
+            SELECT 'Product' AS item_type, p.name AS item_name,
+                   SUM(ol.quantity) AS times_ordered
+            FROM order_lines AS ol
+            JOIN orders AS o ON o.order_id = ol.order_id
+            JOIN products AS p ON p.product_id = ol.product_id
+            WHERE o.status <> 'Cancelled'
+            GROUP BY p.product_id
+            UNION ALL
+            SELECT 'Extra' AS item_type, e.name AS item_name,
+                   COUNT(*) AS times_ordered
+            FROM order_line_extras AS ole
+            JOIN order_lines AS ol ON ol.line_id = ole.line_id
+            JOIN orders AS o ON o.order_id = ol.order_id
+            JOIN extra_ingredients AS e ON e.extra_id = ole.extra_id
+            WHERE o.status <> 'Cancelled'
+            GROUP BY e.extra_id
+            ORDER BY times_ordered DESC, item_type, item_name
+            """
+        ).fetchall()
+
+        delivery_times = connection.execute(
+            """
+            SELECT c.courier_id, c.first_name || ' ' || c.last_name AS courier_name,
+                   ROUND(AVG(
+                       (julianday(d.completed_at) - julianday(d.picked_up_at)) * 24 * 60
+                   ), 1) AS average_delivery_minutes,
+                   COUNT(d.delivery_id) AS completed_deliveries
+            FROM couriers AS c
+            LEFT JOIN deliveries AS d
+              ON d.courier_id = c.courier_id AND d.status = 'Delivered'
+            GROUP BY c.courier_id
+            ORDER BY average_delivery_minutes
+            """
+        ).fetchall()
+        return {
+            "top_stores": top_stores,
+            "popular_items": popular_items,
+            "delivery_times": delivery_times,
+        }
