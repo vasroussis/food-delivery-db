@@ -81,3 +81,21 @@ def initialize_database(
         if seed_if_empty and store_count == 0:
             connection.executescript(seed_path.read_text(encoding="utf-8"))
 
+
+def reset_database(database_path: str | Path = DEFAULT_DATABASE_PATH) -> None:
+    """Restore the database to the same clean schema and demo seed."""
+    with connect_database(database_path) as connection:
+        connection.execute("PRAGMA foreign_keys = OFF")
+        tables = connection.execute(
+            """
+            SELECT name
+            FROM sqlite_master
+            WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+            """
+        ).fetchall()
+        for table in tables:
+            connection.execute(f'DROP TABLE IF EXISTS "{table["name"]}"')
+        connection.execute("PRAGMA foreign_keys = ON")
+
+    initialize_database(database_path)
+

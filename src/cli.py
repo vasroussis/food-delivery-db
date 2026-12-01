@@ -460,12 +460,26 @@ def analytics_menu() -> None:
     ])
 
 
+def reset_demo_database() -> None:
+    from .database import reset_database
+
+    print("\nReset the demo database to the original seeded data?")
+    print("This removes all orders, reviews, deliveries, and user-created changes.")
+    confirmation = input("Reset demo database? (y/N): ").strip().lower()
+    if confirmation not in {"y", "yes"}:
+        print("Database reset cancelled.")
+        return
+    reset_database()
+    print("Success: Demo database restored to the original seed data.")
+
+
 def run_cli() -> None:
     while True:
         _show_page_separator()
         print("University Food Ordering Demo")
         print("=" * 40)
-        print("1) Customer  2) Store  3) Courier  4) Analytics/Admin  0) Exit")
+        print("1) Customer  2) Store  3) Courier  4) Analytics/Admin")
+        print("5) Reset demo database  0) Exit")
         choice = input("\nSelect a role: ").strip()
         if choice == "0":
             print("Goodbye.")
@@ -475,10 +489,11 @@ def run_cli() -> None:
             "2": store_menu,
             "3": courier_menu,
             "4": analytics_menu,
+            "5": reset_demo_database,
         }
         action = actions.get(choice)
         if action is None:
-            print("Choose an option from 0 to 4.")
+            print("Choose an option from 0 to 5.")
             continue
         try:
             action()
