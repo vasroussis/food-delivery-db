@@ -140,6 +140,7 @@ def customer_menu() -> None:
         return
 
     while True:
+        _show_page_separator()
         print("Customer menu")
         print("1) Browse stores  2) View order history  3) Review delivered order  0) Back")
         choice = input("\nSelect an option: ").strip()
