@@ -101,6 +101,10 @@ def _with_errors(action: Callable[[], None]) -> None:
         print(f"Could not complete that action: {error}")
 
 
+def _show_page_separator() -> None:
+    print("\n" + "-" * 40 + "\n")
+
+
 def customer_menu() -> None:
     customers = services.list_customers()
     customer = _choose_row(customers, "Customer ID: ", "customer_id", [
@@ -110,7 +114,7 @@ def customer_menu() -> None:
         return
 
     while True:
-        print("\nCustomer menu")
+        print("Customer menu")
         print("1) Browse stores  2) View order history  0) Back")
         choice = input("\nSelect an option: ").strip()
         if choice == "0":
@@ -142,6 +146,7 @@ def customer_menu() -> None:
                         ("Extra ID", "extra_id"), ("Name", "name"), ("Price", "current_price"),
                     ])
             if input("Place an order at this store? (y/N): ").strip().lower() != "y":
+                _show_page_separator()
                 continue
             items = []
             while True:
@@ -214,7 +219,8 @@ def store_menu() -> None:
         return
 
     while True:
-        print("\nStore: 1) Incoming orders  2) Advance order status  3) Update product price  0) Back")
+        _show_page_separator()
+        print("Store: 1) Incoming orders  2) Advance order status  3) Update product price  0) Back")
         choice = input("> ").strip()
         if choice == "0":
             return
@@ -290,7 +296,8 @@ def courier_menu() -> None:
         return
     courier_id = courier["courier_id"]
     while True:
-        print("\nCourier: 1) Ready deliveries  2) My deliveries  3) Assign delivery")
+        _show_page_separator()
+        print("Courier: 1) Ready deliveries  2) My deliveries  3) Assign delivery")
         print("         4) Mark picked up  5) Mark delivered  0) Back")
         choice = input("> ").strip()
         if choice == "0":
