@@ -66,6 +66,34 @@ def _choose_row(
     return next((row for row in rows if row[key] == selected), None)
 
 
+def _choose_indexed_row(
+    rows: list[Any],
+    prompt: str,
+    columns: list[tuple[str, str]],
+) -> Any | None:
+    if not rows:
+        print("No records found.")
+        return None
+
+    numbered_rows = [
+        {"choice": index, **dict(row)}
+        for index, row in enumerate(rows, start=1)
+    ]
+    _show_rows(numbered_rows, [("No.", "choice"), *columns])
+    while True:
+        selected = input(prompt).strip()
+        if not selected:
+            return None
+        try:
+            choice = int(selected)
+        except ValueError:
+            print("Enter a listed number, or press Enter to go back.")
+            continue
+        if 1 <= choice <= len(rows):
+            return rows[choice - 1]
+        print(f"Choose a number from 1 to {len(rows)}, or press Enter to go back.")
+
+
 def _with_errors(action: Callable[[], None]) -> None:
     try:
         action()
@@ -93,16 +121,13 @@ def customer_menu() -> None:
             print(f"Available cuisines: {', '.join(cuisines) if cuisines else 'None'}")
             cuisine = input("Cuisine filter (blank for all): ").strip() or None
             stores = services.list_stores(cuisine)
-            _show_rows(stores, [
-                ("Store ID", "store_id"), ("Name", "name"),
+            store = _choose_indexed_row(stores, "Choose a store number (blank to go back): ", [
+                ("Name", "name"),
                 ("Cuisine", "cuisine_category"), ("Min order", "min_order"),
             ])
-            store_id = input("Store ID to view/place order (blank to go back): ").strip()
-            if not store_id:
+            if store is None:
                 continue
-            if not any(store["store_id"] == store_id for store in stores):
-                print("Choose a store from the list.")
-                continue
+            store_id = store["store_id"]
             menu = services.get_store_menu(store_id)
             _show_rows(menu, [
                 ("Product ID", "product_id"), ("Product", "name"),
