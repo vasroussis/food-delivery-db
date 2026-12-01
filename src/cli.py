@@ -128,7 +128,7 @@ def _with_errors(action: Callable[[], None]) -> None:
 
 
 def _show_page_separator() -> None:
-    print("\n" + "-" * 40 + "\n")
+    print("\n" + "-" * 80 + "\n")
 
 
 def customer_menu() -> None:
@@ -441,7 +441,7 @@ def analytics_menu() -> None:
 
 def run_cli() -> None:
     while True:
-        print("\n" + "=" * 40)
+        _show_page_separator()
         print("University Food Ordering Demo")
         print("=" * 40)
         print("1) Customer  2) Store  3) Courier  4) Analytics/Admin  0) Exit")
