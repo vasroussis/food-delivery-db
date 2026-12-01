@@ -17,6 +17,28 @@ The application creates `food_delivery.db` on first run, executes the schema, lo
 the sample data if the store table is empty, and opens the role menu. Delete that
 database file to reset the demo.
 
+## Sharing the live SQLite database
+
+`food_delivery.db` is a tracked repository file so you and your coworker can keep the
+same working database. Both users must close the application before syncing Git.
+
+To send local database changes:
+
+```powershell
+git add .\food_delivery.db
+git commit -m "Sync demo database"
+git push origin main
+```
+
+To receive your coworker's database changes:
+
+```powershell
+git pull origin main
+```
+
+Git does not merge SQLite databases. Only one user should run the app and make database
+changes at a time; then commit and push the database file before the other user continues.
+
 ## Demo data and workflows
 
 - 3 stores, 10 products, 6 extra ingredients, 3 customers, and 2 couriers.
