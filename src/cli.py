@@ -252,8 +252,30 @@ def store_menu() -> None:
         elif choice == "3":
             menu = services.get_store_menu(store_id)
             _show_rows(menu, [("Product ID", "product_id"), ("Product", "name"), ("Price", "current_price")])
-            product_id = _read_int("Product ID: ")
-            new_price = _read_float("New price: ")
+            raw_product_id = input("Product ID (press Enter or 0 to cancel): ").strip()
+            if not raw_product_id or raw_product_id == "0":
+                print("Price update cancelled.")
+                continue
+            try:
+                product_id = int(raw_product_id)
+            except ValueError:
+                print("Enter a product ID from the list, or press Enter to cancel.")
+                continue
+            if not any(product["product_id"] == product_id for product in menu):
+                print("Choose a product ID from the list.")
+                continue
+
+            raw_price = input("New price (press Enter to cancel): ").strip()
+            if not raw_price:
+                print("Price update cancelled.")
+                continue
+            try:
+                new_price = float(raw_price)
+                if new_price < 0:
+                    raise ValueError
+            except ValueError:
+                print("Enter a non-negative price, or press Enter to cancel.")
+                continue
             _with_errors(lambda: services.update_product_price(store_id, product_id, new_price))
         else:
             print("Choose 0, 1, 2, or 3.")
