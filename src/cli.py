@@ -82,8 +82,9 @@ def customer_menu() -> None:
         return
 
     while True:
-        print("\nCustomer: 1) Browse stores  2) View order history  0) Back")
-        choice = input("> ").strip()
+        print("\nCustomer menu")
+        print("1) Browse stores  2) View order history  0) Back")
+        choice = input("\nSelect an option: ").strip()
         if choice == "0":
             return
         if choice == "1":
@@ -305,9 +306,11 @@ def analytics_menu() -> None:
 
 def run_cli() -> None:
     while True:
-        print("\n=== University Food Ordering Demo ===")
+        print("\n" + "=" * 40)
+        print("University Food Ordering Demo")
+        print("=" * 40)
         print("1) Customer  2) Store  3) Courier  4) Analytics/Admin  0) Exit")
-        choice = input("> ").strip()
+        choice = input("\nSelect a role: ").strip()
         if choice == "0":
             print("Goodbye.")
             return
