@@ -224,6 +224,63 @@ def get_order_history(
         ).fetchall()
 
 
+def get_reviewable_orders(
+    customer_id: int,
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> list[sqlite3.Row]:
+    with connect_database(database_path) as connection:
+        return connection.execute(
+            """
+            SELECT o.order_id, s.name AS store_name, d.completed_at
+            FROM orders AS o
+            JOIN stores AS s ON s.store_id = o.store_id
+            JOIN deliveries AS d ON d.order_id = o.order_id
+            LEFT JOIN reviews AS r ON r.order_id = o.order_id
+            WHERE o.customer_id = ?
+              AND o.status = 'Completed'
+              AND d.status = 'Delivered'
+              AND r.review_id IS NULL
+            ORDER BY d.completed_at DESC, o.order_id DESC
+            """,
+            (customer_id,),
+        ).fetchall()
+
+
+def add_review(
+    customer_id: int,
+    order_id: int,
+    rating: int,
+    comment: str = "",
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> None:
+    if not 1 <= rating <= 5:
+        raise ValueError("Rating must be between 1 and 5.")
+
+    with connect_database(database_path) as connection:
+        with connection:
+            order = connection.execute(
+                """
+                SELECT o.store_id
+                FROM orders AS o
+                JOIN deliveries AS d ON d.order_id = o.order_id
+                WHERE o.order_id = ?
+                  AND o.customer_id = ?
+                  AND o.status = 'Completed'
+                  AND d.status = 'Delivered'
+                """,
+                (order_id, customer_id),
+            ).fetchone()
+            if order is None:
+                raise ValueError("Only the customer of a delivered order can review it.")
+            connection.execute(
+                """
+                INSERT INTO reviews (customer_id, store_id, order_id, rating, comment)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (customer_id, order["store_id"], order_id, rating, comment),
+            )
+
+
 def get_store_orders(
     store_id: str,
     database_path: str | Path = DEFAULT_DATABASE_PATH,
@@ -424,24 +481,29 @@ def get_analytics(
     with connect_database(database_path) as connection:
         top_stores = connection.execute(
             """
-            WITH revenue AS (
-                SELECT store_id, SUM(total_amount) AS total_revenue
-                FROM orders
-                WHERE status = 'Completed'
-                GROUP BY store_id
+            WITH delivered_value AS (
+                SELECT o.store_id, SUM(o.total_amount) AS total_delivered_order_value
+                FROM orders AS o
+                JOIN deliveries AS d ON d.order_id = o.order_id
+                WHERE o.status = 'Completed' AND d.status = 'Delivered'
+                GROUP BY o.store_id
             ),
             ratings AS (
                 SELECT store_id, AVG(rating) AS average_rating
                 FROM reviews
+                WHERE order_id IS NOT NULL
                 GROUP BY store_id
             )
             SELECT s.store_id, s.name,
-                   COALESCE(r.average_rating, 0) AS average_rating,
-                   COALESCE(v.total_revenue, 0) AS total_revenue
+                   r.average_rating,
+                   COALESCE(v.total_delivered_order_value, 0) AS delivered_order_value
             FROM stores AS s
             LEFT JOIN ratings AS r ON r.store_id = s.store_id
-            LEFT JOIN revenue AS v ON v.store_id = s.store_id
-            ORDER BY average_rating DESC, total_revenue DESC
+            LEFT JOIN delivered_value AS v ON v.store_id = s.store_id
+            ORDER BY
+                CASE WHEN r.average_rating IS NULL THEN 1 ELSE 0 END,
+                r.average_rating DESC,
+                delivered_order_value DESC
             """
         ).fetchall()
 

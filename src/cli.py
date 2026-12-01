@@ -11,8 +11,12 @@ def _show_rows(rows: list[Any], columns: list[tuple[str, str]]) -> None:
     if not rows:
         print("\nNo records found.\n")
         return
+
+    def display_value(value: Any) -> str:
+        return "N/A" if value is None else str(value)
+
     widths = [
-        max(len(header), *(len(str(row[key])) for row in rows))
+        max(len(header), *(len(display_value(row[key])) for row in rows))
         for header, key in columns
     ]
     border = "+" + "+".join("-" * (width + 2) for width in widths) + "+"
@@ -26,7 +30,7 @@ def _show_rows(rows: list[Any], columns: list[tuple[str, str]]) -> None:
     print(border)
     for row in rows:
         print("| " + " | ".join(
-            str(row[key]).ljust(widths[index])
+            display_value(row[key]).ljust(widths[index])
             for index, (_, key) in enumerate(columns)
         ) + " |")
     print(border)
@@ -39,17 +43,6 @@ def _read_int(prompt: str) -> int:
             return int(input(prompt).strip())
         except ValueError:
             print("Enter a whole number.")
-
-
-def _read_float(prompt: str) -> float:
-    while True:
-        try:
-            value = float(input(prompt).strip())
-            if value < 0:
-                raise ValueError
-            return value
-        except ValueError:
-            print("Enter a non-negative number.")
 
 
 def _choose_row(
@@ -115,7 +108,7 @@ def customer_menu() -> None:
 
     while True:
         print("Customer menu")
-        print("1) Browse stores  2) View order history  0) Back")
+        print("1) Browse stores  2) View order history  3) Review delivered order  0) Back")
         choice = input("\nSelect an option: ").strip()
         if choice == "0":
             return
@@ -204,8 +197,37 @@ def customer_menu() -> None:
                 ("Date", "order_date"), ("Status", "status"),
                 ("Total", "total_amount"), ("Delivery address", "delivery_address_snapshot"),
             ])
+        elif choice == "3":
+            orders = services.get_reviewable_orders(customer["customer_id"])
+            order = _choose_indexed_row(
+                orders,
+                "Choose a delivered order to review (blank to go back): ",
+                [("Order ID", "order_id"), ("Store", "store_name"), ("Delivered at", "completed_at")],
+            )
+            if order is None:
+                continue
+            raw_rating = input("Rating from 1 to 5 (press Enter to cancel): ").strip()
+            if not raw_rating:
+                print("Review cancelled.")
+                continue
+            try:
+                rating = int(raw_rating)
+                if not 1 <= rating <= 5:
+                    raise ValueError
+            except ValueError:
+                print("Rating must be a whole number from 1 to 5.")
+                continue
+            comment = input("Comment (optional): ").strip()
+
+            def submit_review() -> None:
+                services.add_review(
+                    customer["customer_id"], order["order_id"], rating, comment
+                )
+                print(f"Thank you. Your review for order #{order['order_id']} was submitted.")
+
+            _with_errors(submit_review)
         else:
-            print("Choose 0, 1, or 2.")
+            print("Choose 0, 1, 2, or 3.")
 
 
 def store_menu() -> None:
@@ -343,9 +365,10 @@ def courier_menu() -> None:
 
 def analytics_menu() -> None:
     analytics = services.get_analytics()
-    print("\nTop stores by rating and completed-order revenue")
+    print("\nStore ratings and delivered order value (gross; includes service and delivery fees)")
     _show_rows(analytics["top_stores"], [
-        ("Store", "name"), ("Avg rating", "average_rating"), ("Revenue", "total_revenue"),
+        ("Store", "name"), ("Avg rating", "average_rating"),
+        ("Delivered value", "delivered_order_value"),
     ])
     print("\nMost popular products and extras")
     _show_rows(analytics["popular_items"], [

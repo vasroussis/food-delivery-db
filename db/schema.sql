@@ -131,10 +131,10 @@ CREATE TABLE IF NOT EXISTS reviews (
     review_id INTEGER PRIMARY KEY,
     customer_id INTEGER NOT NULL REFERENCES customers(customer_id) ON DELETE CASCADE,
     store_id VARCHAR(40) NOT NULL REFERENCES stores(store_id) ON DELETE CASCADE,
+    order_id INTEGER UNIQUE REFERENCES orders(order_id) ON DELETE CASCADE,
     rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
     comment TEXT NOT NULL DEFAULT '',
-    review_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE (customer_id, store_id)
+    review_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_products_store ON products(store_id);
@@ -144,6 +144,42 @@ CREATE INDEX IF NOT EXISTS idx_order_lines_order ON order_lines(order_id);
 CREATE INDEX IF NOT EXISTS idx_order_line_extras_line ON order_line_extras(line_id);
 CREATE INDEX IF NOT EXISTS idx_deliveries_status_courier ON deliveries(status, courier_id);
 CREATE INDEX IF NOT EXISTS idx_reviews_store ON reviews(store_id);
+
+CREATE TRIGGER IF NOT EXISTS reviews_require_delivered_order_before_insert
+BEFORE INSERT ON reviews
+BEGIN
+    SELECT CASE
+        WHEN NEW.order_id IS NULL OR NOT EXISTS (
+            SELECT 1
+            FROM orders AS o
+            JOIN deliveries AS d ON d.order_id = o.order_id
+            WHERE o.order_id = NEW.order_id
+              AND o.customer_id = NEW.customer_id
+              AND o.store_id = NEW.store_id
+              AND o.status = 'Completed'
+              AND d.status = 'Delivered'
+        )
+        THEN RAISE(ABORT, 'reviews require the customer''s delivered order')
+    END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS reviews_require_delivered_order_before_update
+BEFORE UPDATE OF customer_id, store_id, order_id ON reviews
+BEGIN
+    SELECT CASE
+        WHEN NEW.order_id IS NULL OR NOT EXISTS (
+            SELECT 1
+            FROM orders AS o
+            JOIN deliveries AS d ON d.order_id = o.order_id
+            WHERE o.order_id = NEW.order_id
+              AND o.customer_id = NEW.customer_id
+              AND o.store_id = NEW.store_id
+              AND o.status = 'Completed'
+              AND d.status = 'Delivered'
+        )
+        THEN RAISE(ABORT, 'reviews require the customer''s delivered order')
+    END;
+END;
 
 CREATE TRIGGER IF NOT EXISTS order_lines_total_after_insert
 AFTER INSERT ON order_lines

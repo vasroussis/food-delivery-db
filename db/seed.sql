@@ -101,8 +101,3 @@ VALUES
     (1, 1, 1, 2.50, 'Delivered', '2026-11-28 18:25:00', '2026-11-28 18:45:00', '2026-11-28 19:05:00'),
     (2, 2, 2, 2.50, 'Delivered', '2026-11-28 19:10:00', '2026-11-28 19:40:00', '2026-11-28 20:05:00'),
     (3, 3, 1, 2.50, 'Delivered', '2026-11-29 20:15:00', '2026-11-29 20:35:00', '2026-11-29 21:00:00');
-
-INSERT INTO reviews (review_id, customer_id, store_id, rating, comment, review_date) VALUES
-    (1, 1, 'CHAIN01_PATRA_01', 5, 'Great pizza and quick delivery.', '2026-11-28 19:10:00'),
-    (2, 2, 'CHAIN02_PATRA_01', 4, 'Fresh food and friendly service.', '2026-11-28 20:10:00'),
-    (3, 3, 'CHAIN03_PATRA_01', 5, 'Excellent noodles.', '2026-11-29 21:05:00');

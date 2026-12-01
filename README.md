@@ -20,12 +20,14 @@ database file to reset the demo.
 ## Demo data and workflows
 
 - 3 stores, 10 products, 6 extra ingredients, 3 customers, and 2 couriers.
-- 3 completed sample orders, with saved prices, payments, deliveries, and reviews.
+- 3 completed sample orders, with saved prices, payments, and deliveries. No ratings are
+  pre-seeded; customers rate a store after a successful delivery.
 - Customer: browse/filter stores, inspect product extras, place orders, and view history.
 - Store: inspect incoming order lines and extras, advance `Pending` → `Preparing` → `Ready`,
   and change current menu prices without changing historical order snapshots.
 - Courier: view ready deliveries, self-assign, mark picked up, then mark delivered.
-- Analytics/Admin: view average store ratings and completed-order revenue, popular products
+- Customer: submit one review per successfully delivered order.
+- Analytics/Admin: view average customer ratings and delivered order value, popular products
   and extras, and average pickup-to-delivery time per courier.
 
 Demo customer, store, courier IDs and sample data are displayed in their respective menus;
@@ -39,5 +41,10 @@ authentication is intentionally omitted.
   one SQLite transaction. Errors roll the full operation back.
 - SQLite triggers recalculate `orders.total_amount` from line and extra price snapshots,
   service fee, and delivery cost.
+- Ratings come only from customer-submitted reviews linked to delivered orders; stores with
+  no reviews show `N/A`. Delivered order value uses historical order totals and is gross
+  value (including fees), not net store income or profit.
+- Existing reviews from older database versions are preserved as unlinked legacy rows and
+  are excluded from rating averages.
 - The default database path is `food_delivery.db` in the project root. Database access
   functions accept an alternate path to support tests and other front ends.
