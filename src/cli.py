@@ -87,6 +87,39 @@ def _choose_indexed_row(
         print(f"Choose a number from 1 to {len(rows)}, or press Enter to go back.")
 
 
+def _choose_delivery_address(addresses: list[Any]) -> Any | None:
+    if not addresses:
+        print("This customer has no saved delivery addresses.")
+        return None
+
+    address = addresses[0]
+    address_columns = [
+        ("Street", "street"), ("Number", "number"),
+        ("City", "city"), ("Postal code", "postal_code"),
+    ]
+    if len(addresses) > 1:
+        address = _choose_indexed_row(
+            addresses,
+            "Choose a delivery address number (blank to cancel): ",
+            address_columns,
+        )
+        if address is None:
+            return None
+
+    print("\nAddress verification")
+    print("This saved address is linked to the selected customer.")
+    _show_rows([address], address_columns)
+    while True:
+        confirmation = input("Use this delivery address? (Y/n): ").strip().lower()
+        if confirmation in {"", "y", "yes"}:
+            print("Address verified and confirmed for delivery.")
+            return address
+        if confirmation in {"n", "no"}:
+            print("Address not confirmed. Returning to the customer menu.")
+            return None
+        print("Enter Y to confirm or N to cancel.")
+
+
 def _with_errors(action: Callable[[], None]) -> None:
     try:
         action()
@@ -169,10 +202,7 @@ def customer_menu() -> None:
                     "extra_ids": extra_ids,
                 })
             addresses = services.get_customer_addresses(customer["customer_id"])
-            address = _choose_row(addresses, "Address ID: ", "address_id", [
-                ("Address ID", "address_id"), ("City", "city"), ("Street", "street"),
-                ("Number", "number"), ("Postal code", "postal_code"),
-            ])
+            address = _choose_delivery_address(addresses)
             if address is None:
                 continue
             payment_method = input("Payment method (cash/card): ").strip().lower()
