@@ -63,16 +63,28 @@ def _choose_indexed_row(
     rows: list[Any],
     prompt: str,
     columns: list[tuple[str, str]],
+    choice_numbers: list[int] | None = None,
 ) -> Any | None:
     if not rows:
         print("No records found.")
         return None
 
+    if choice_numbers is None:
+        choice_numbers = list(range(1, len(rows) + 1))
+    if (
+        len(choice_numbers) != len(rows)
+        or len(set(choice_numbers)) != len(rows)
+        or any(number < 1 for number in choice_numbers)
+    ):
+        raise ValueError("Each row must have a unique positive choice number.")
+
     numbered_rows = [
-        {"choice": index, **dict(row)}
-        for index, row in enumerate(rows, start=1)
+        {"choice": number, **dict(row)}
+        for number, row in zip(choice_numbers, rows)
     ]
+    rows_by_choice = dict(zip(choice_numbers, rows))
     _show_rows(numbered_rows, [("No.", "choice"), *columns])
+    listed_numbers = ", ".join(str(number) for number in choice_numbers)
     while True:
         selected = input(prompt).strip()
         if not selected:
@@ -82,9 +94,9 @@ def _choose_indexed_row(
         except ValueError:
             print("Enter a listed number, or press Enter to go back.")
             continue
-        if 1 <= choice <= len(rows):
-            return rows[choice - 1]
-        print(f"Choose a number from 1 to {len(rows)}, or press Enter to go back.")
+        if choice in rows_by_choice:
+            return rows_by_choice[choice]
+        print(f"Choose one of the listed numbers ({listed_numbers}), or press Enter to go back.")
 
 
 def _choose_delivery_address(addresses: list[Any]) -> Any | None:
@@ -152,10 +164,14 @@ def customer_menu() -> None:
             print(f"Available cuisines: {', '.join(cuisines) if cuisines else 'None'}")
             cuisine = input("Cuisine filter (blank for all): ").strip() or None
             stores = services.list_stores(cuisine)
+            store_numbers = {
+                store["store_id"]: number
+                for number, store in enumerate(available_stores, start=1)
+            }
             store = _choose_indexed_row(stores, "Choose a store number (blank to go back): ", [
                 ("Name", "name"),
                 ("Cuisine", "cuisine_category"), ("Min order", "min_order"),
-            ])
+            ], choice_numbers=[store_numbers[store["store_id"]] for store in stores])
             if store is None:
                 continue
             store_id = store["store_id"]
@@ -263,13 +279,17 @@ def customer_menu() -> None:
 
 def store_menu() -> None:
     stores = services.list_stores()
-    _show_rows(stores, [("Store ID", "store_id"), ("Name", "name"), ("Cuisine", "cuisine_category")])
-    store_id = input("Store ID (blank to go back): ").strip()
-    if not store_id:
+    store = _choose_indexed_row(
+        stores,
+        "Choose a store number (blank to go back): ",
+        [
+            ("Name", "name"), ("Cuisine", "cuisine_category"),
+            ("Min order", "min_order"),
+        ],
+    )
+    if store is None:
         return
-    if not any(store["store_id"] == store_id for store in stores):
-        print("Store not found.")
-        return
+    store_id = store["store_id"]
 
     while True:
         _show_page_separator()
