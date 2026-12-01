@@ -25,10 +25,11 @@ database file to reset the demo.
 - Customer: browse/filter stores, inspect product extras, place orders, and view history.
 - Store: inspect incoming order lines and extras, advance `Pending` → `Preparing` → `Ready`,
   and change current menu prices without changing historical order snapshots.
-- Courier: view ready deliveries, self-assign, mark picked up, then mark delivered.
+- Courier: view ready deliveries, self-assign, mark picked up, and mark delivered. The
+  "My deliveries" list retains delivered jobs so their final status remains visible.
 - Customer: submit one review per successfully delivered order.
-- Analytics/Admin: view average customer ratings and delivered order value, popular products
-  and extras, and average pickup-to-delivery time per courier.
+- Analytics/Admin: view average customer ratings and delivered order value, submitted review
+  comments, popular products and extras, and average pickup-to-delivery time per courier.
 
 Demo customer, store, courier IDs and sample data are displayed in their respective menus;
 authentication is intentionally omitted.

@@ -367,17 +367,39 @@ def courier_menu() -> None:
             ])
         elif choice == "3":
             deliveries = services.list_ready_deliveries()
-            delivery = _choose_row(deliveries, "Delivery ID to assign: ", "delivery_id", [
-                ("Delivery ID", "delivery_id"), ("Order ID", "order_id"),
-                ("Store", "store_name"), ("Address", "delivery_address_snapshot"),
-            ])
+            delivery = _choose_indexed_row(
+                deliveries,
+                "Choose a delivery number to assign (blank to cancel): ",
+                [
+                    ("Delivery ID", "delivery_id"), ("Order ID", "order_id"),
+                    ("Store", "store_name"), ("Address", "delivery_address_snapshot"),
+                ],
+            )
             if delivery is not None:
-                _with_errors(
-                    lambda: services.assign_delivery(delivery["delivery_id"], courier_id)
-                )
+                def assign() -> None:
+                    services.assign_delivery(delivery["delivery_id"], courier_id)
+                    print(f"Success: Delivery #{delivery['delivery_id']} assigned to you.")
+
+                _with_errors(assign)
         elif choice in {"4", "5"}:
-            delivery_id = _read_int("Delivery ID: ")
             new_status = "Picked Up" if choice == "4" else "Delivered"
+            current_status = "Assigned" if choice == "4" else "Picked Up"
+            eligible_deliveries = [
+                delivery
+                for delivery in services.get_courier_deliveries(courier_id)
+                if delivery["status"] == current_status
+            ]
+            delivery = _choose_indexed_row(
+                eligible_deliveries,
+                f"Choose a delivery to mark {new_status.lower()} (blank to cancel): ",
+                [
+                    ("Delivery ID", "delivery_id"), ("Order ID", "order_id"),
+                    ("Store", "store_name"), ("Address", "delivery_address_snapshot"),
+                ],
+            )
+            if delivery is None:
+                continue
+            delivery_id = delivery["delivery_id"]
 
             def update_status() -> None:
                 services.update_delivery_status(delivery_id, courier_id, new_status)
@@ -408,6 +430,12 @@ def analytics_menu() -> None:
     _show_rows(analytics["delivery_times"], [
         ("Courier", "courier_name"), ("Avg minutes", "average_delivery_minutes"),
         ("Completed", "completed_deliveries"),
+    ])
+    print("\nCustomer reviews and comments")
+    _show_rows(analytics["reviews"], [
+        ("Order ID", "order_id"), ("Store", "store_name"),
+        ("Customer", "customer_name"), ("Rating", "rating"),
+        ("Comment", "comment"), ("Date", "review_date"),
     ])
 
 

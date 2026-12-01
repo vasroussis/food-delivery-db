@@ -422,8 +422,9 @@ def get_courier_deliveries(
             FROM deliveries AS d
             JOIN orders AS o ON o.order_id = d.order_id
             JOIN stores AS s ON s.store_id = o.store_id
-            WHERE d.courier_id = ? AND d.status IN ('Assigned', 'Picked Up')
-            ORDER BY d.assigned_at
+            WHERE d.courier_id = ?
+              AND d.status IN ('Assigned', 'Picked Up', 'Delivered')
+            ORDER BY d.assigned_at DESC
             """,
             (courier_id,),
         ).fetchall()
@@ -543,8 +544,21 @@ def get_analytics(
             ORDER BY average_delivery_minutes
             """
         ).fetchall()
+        reviews = connection.execute(
+            """
+            SELECT r.order_id, s.name AS store_name,
+                   c.first_name || ' ' || c.last_name AS customer_name,
+                   r.rating, r.comment, r.review_date
+            FROM reviews AS r
+            JOIN customers AS c ON c.customer_id = r.customer_id
+            JOIN stores AS s ON s.store_id = r.store_id
+            WHERE r.order_id IS NOT NULL
+            ORDER BY r.review_date DESC, r.review_id DESC
+            """
+        ).fetchall()
         return {
             "top_stores": top_stores,
             "popular_items": popular_items,
             "delivery_times": delivery_times,
+            "reviews": reviews,
         }
