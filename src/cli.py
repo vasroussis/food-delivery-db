@@ -64,6 +64,7 @@ def _choose_indexed_row(
     prompt: str,
     columns: list[tuple[str, str]],
     choice_numbers: list[int] | None = None,
+    zero_to_cancel: bool = False,
 ) -> Any | None:
     if not rows:
         print("No records found.")
@@ -87,7 +88,7 @@ def _choose_indexed_row(
     listed_numbers = ", ".join(str(number) for number in choice_numbers)
     while True:
         selected = input(prompt).strip()
-        if not selected:
+        if not selected or (zero_to_cancel and selected == "0"):
             return None
         try:
             choice = int(selected)
@@ -248,8 +249,9 @@ def customer_menu() -> None:
             orders = services.get_reviewable_orders(customer["customer_id"])
             order = _choose_indexed_row(
                 orders,
-                "Choose a delivered order to review (blank to go back): ",
+                "Choose a delivered order to review (0 or blank to go back): ",
                 [("Order ID", "order_id"), ("Store", "store_name"), ("Delivered at", "completed_at")],
+                zero_to_cancel=True,
             )
             if order is None:
                 continue
