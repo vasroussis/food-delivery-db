@@ -1,0 +1,2 @@
+python-dotenv
+libsql==0.1.11

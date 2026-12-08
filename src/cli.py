@@ -4,6 +4,8 @@ from collections.abc import Callable
 import sqlite3
 from typing import Any
 
+import libsql
+
 from . import services
 
 
@@ -136,7 +138,7 @@ def _choose_delivery_address(addresses: list[Any]) -> Any | None:
 def _with_errors(action: Callable[[], None]) -> None:
     try:
         action()
-    except (ValueError, KeyError, sqlite3.Error) as error:
+    except (ValueError, KeyError, sqlite3.Error, libsql.Error) as error:
         print(f"Could not complete that action: {error}")
 
 
@@ -499,5 +501,5 @@ def run_cli() -> None:
             continue
         try:
             action()
-        except (ValueError, KeyError, sqlite3.Error) as error:
+        except (ValueError, KeyError, sqlite3.Error, libsql.Error) as error:
             print(f"Could not complete that action: {error}")

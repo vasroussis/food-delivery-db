@@ -1,27 +1,79 @@
 # University Food Ordering and Delivery MVP
 
-A small, modular food ordering demo built with Python's standard library and SQLite.
-It is intended for a Databases course: the database schema and seed data are kept in
-`db/`, SQL/business operations are in `src/services.py`, and the CLI is in `src/cli.py`.
-No third-party packages are required.
+A small, modular food ordering demo built with Python and SQLite-compatible SQL.
+The schema and seed data are in `db/`, database operations are in `src/services.py`,
+and the terminal interface is in `src/cli.py`.
 
-## Run
+## Shared cloud database setup
 
-From the repository root, run:
+The application uses a shared Turso libSQL database through the `libsql` Python
+driver. This keeps `db/schema.sql`, including its `CHECK`
+constraints and triggers, without a PostgreSQL schema rewrite. Both computers connect
+directly to the same persistent database; each new CLI query sees committed changes
+from the other computer.
 
-```powershell
-python main.py
-```
+1. Create a free Turso account and install its CLI, then create a libSQL database:
 
-The application creates `food_delivery.db` on first run, executes the schema, loads
-the sample data if the store table is empty, and opens the role menu. Delete that
-database file to reset the demo.
+   ```powershell
+   turso db create food-delivery
+   ```
 
-## Demo database sharing
+2. Get the database URL and create a database auth token:
 
-`food_delivery.db` is intentionally not tracked by Git. Pulling code does not copy one
-person's orders or reviews. Each user receives the same starter data from `db/seed.sql`;
-choose **5) Reset demo database** in the main menu to restore that starter state at any time.
+   ```powershell
+   turso db show food-delivery --url
+   turso db tokens create food-delivery
+   ```
+
+3. On Windows, use Python 3.10 for the currently available `libsql` wheel. Install
+   project dependencies and create your local environment file:
+
+   ```powershell
+   py -3.10 -m venv .venv310
+   .\.venv310\Scripts\Activate.ps1
+   python -m pip install -r requirements.txt
+   if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+   ```
+
+   Put the URL and token from step 2 in `.env` as `TURSO_DATABASE_URL` and
+   `TURSO_AUTH_TOKEN`. `.env` is ignored by Git. Each teammate should create their
+   own database token and configure their own `.env`; share tokens only through a
+   private channel, never in the repository.
+
+4. Choose exactly one first-time setup:
+
+   - To migrate the existing local `food_delivery.db` into an empty cloud database,
+     run **before starting `main.py`**:
+
+     ```powershell
+     python -m src.database migrate
+     ```
+
+     The command imports local records and refuses to import into a non-empty cloud
+     database. Provide a different local file with
+     `python -m src.database migrate path\to\delivery.db`.
+   - To start with the demo data instead:
+
+     ```powershell
+     python -m src.database init
+     ```
+
+5. On both computers, start the app from the repository root:
+
+   ```powershell
+   python main.py
+   ```
+
+   Startup creates missing schema and seeds demo data only when the whole cloud
+   database is empty. It does not reset or overwrite existing records. Changes from
+   either computer are committed to the shared database as actions are performed.
+
+`python -m src.database reset` and **5) Reset demo database** in the CLI erase and
+re-seed the shared database. Use either only when both teammates intend to discard
+all shared changes.
+
+See the [Turso Python quickstart](https://docs.turso.tech/sdk/python/quickstart) and
+[Turso SQL compatibility reference](https://docs.turso.tech/sql-reference/compatibility).
 
 ## Demo data and workflows
 
@@ -53,5 +105,5 @@ authentication is intentionally omitted.
   value (including fees), not net store income or profit.
 - Existing reviews from older database versions are preserved as unlinked legacy rows and
   are excluded from rating averages.
-- The default database path is `food_delivery.db` in the project root. Database access
-  functions accept an alternate path to support tests and other front ends.
+- By default, application access uses the shared Turso database. Database access functions
+  accept an explicit local SQLite path for testing and migration.

@@ -1,17 +1,15 @@
 """Business operations and parameterized SQL for the CLI and future UIs."""
 
-from pathlib import Path
-import sqlite3
 from typing import Any, Iterable
 
-from .database import DEFAULT_DATABASE_PATH, connect_database
+from .database import DatabasePath, DatabaseRow, connect_database
 
 
 SERVICE_FEE = 0.50
 DELIVERY_COST = 2.50
 
 
-def list_customers(database_path: str | Path = DEFAULT_DATABASE_PATH) -> list[sqlite3.Row]:
+def list_customers(database_path: DatabasePath = None) -> list[DatabaseRow]:
     with connect_database(database_path) as connection:
         return connection.execute(
             """
@@ -24,8 +22,8 @@ def list_customers(database_path: str | Path = DEFAULT_DATABASE_PATH) -> list[sq
 
 def list_stores(
     cuisine: str | None = None,
-    database_path: str | Path = DEFAULT_DATABASE_PATH,
-) -> list[sqlite3.Row]:
+    database_path: DatabasePath = None,
+) -> list[DatabaseRow]:
     query = """
         SELECT store_id, name, cuisine_category, min_order, open_time, close_time
         FROM stores
@@ -41,8 +39,8 @@ def list_stores(
 
 def get_store_menu(
     store_id: str,
-    database_path: str | Path = DEFAULT_DATABASE_PATH,
-) -> list[sqlite3.Row]:
+    database_path: DatabasePath = None,
+) -> list[DatabaseRow]:
     with connect_database(database_path) as connection:
         return connection.execute(
             """
@@ -59,8 +57,8 @@ def get_store_menu(
 
 def get_product_extras(
     product_id: int,
-    database_path: str | Path = DEFAULT_DATABASE_PATH,
-) -> list[sqlite3.Row]:
+    database_path: DatabasePath = None,
+) -> list[DatabaseRow]:
     with connect_database(database_path) as connection:
         return connection.execute(
             """
@@ -82,7 +80,7 @@ def place_order(
     payment_method: str,
     *,
     notes: str = "",
-    database_path: str | Path = DEFAULT_DATABASE_PATH,
+    database_path: DatabasePath = None,
 ) -> int:
     """Place the full order in one atomic transaction and return its ID."""
     if payment_method not in {"cash", "card"}:
@@ -192,8 +190,8 @@ def place_order(
 
 def get_customer_addresses(
     customer_id: int,
-    database_path: str | Path = DEFAULT_DATABASE_PATH,
-) -> list[sqlite3.Row]:
+    database_path: DatabasePath = None,
+) -> list[DatabaseRow]:
     with connect_database(database_path) as connection:
         return connection.execute(
             """
@@ -208,8 +206,8 @@ def get_customer_addresses(
 
 def get_order_history(
     customer_id: int,
-    database_path: str | Path = DEFAULT_DATABASE_PATH,
-) -> list[sqlite3.Row]:
+    database_path: DatabasePath = None,
+) -> list[DatabaseRow]:
     with connect_database(database_path) as connection:
         return connection.execute(
             """
@@ -226,8 +224,8 @@ def get_order_history(
 
 def get_reviewable_orders(
     customer_id: int,
-    database_path: str | Path = DEFAULT_DATABASE_PATH,
-) -> list[sqlite3.Row]:
+    database_path: DatabasePath = None,
+) -> list[DatabaseRow]:
     with connect_database(database_path) as connection:
         return connection.execute(
             """
@@ -251,7 +249,7 @@ def add_review(
     order_id: int,
     rating: int,
     comment: str = "",
-    database_path: str | Path = DEFAULT_DATABASE_PATH,
+    database_path: DatabasePath = None,
 ) -> None:
     if not 1 <= rating <= 5:
         raise ValueError("Rating must be between 1 and 5.")
@@ -283,8 +281,8 @@ def add_review(
 
 def get_store_orders(
     store_id: str,
-    database_path: str | Path = DEFAULT_DATABASE_PATH,
-) -> list[sqlite3.Row]:
+    database_path: DatabasePath = None,
+) -> list[DatabaseRow]:
     with connect_database(database_path) as connection:
         return connection.execute(
             """
@@ -301,8 +299,8 @@ def get_store_orders(
 
 def get_order_items(
     order_id: int,
-    database_path: str | Path = DEFAULT_DATABASE_PATH,
-) -> list[sqlite3.Row]:
+    database_path: DatabasePath = None,
+) -> list[DatabaseRow]:
     with connect_database(database_path) as connection:
         return connection.execute(
             """
@@ -324,7 +322,7 @@ def update_order_status(
     store_id: str,
     order_id: int,
     new_status: str,
-    database_path: str | Path = DEFAULT_DATABASE_PATH,
+    database_path: DatabasePath = None,
 ) -> None:
     transitions = {"Pending": "Preparing", "Preparing": "Ready"}
     with connect_database(database_path) as connection:
@@ -347,7 +345,7 @@ def update_product_price(
     store_id: str,
     product_id: int,
     new_price: float,
-    database_path: str | Path = DEFAULT_DATABASE_PATH,
+    database_path: DatabasePath = None,
 ) -> None:
     if new_price < 0:
         raise ValueError("Price cannot be negative.")
@@ -365,8 +363,8 @@ def update_product_price(
 
 
 def list_ready_deliveries(
-    database_path: str | Path = DEFAULT_DATABASE_PATH,
-) -> list[sqlite3.Row]:
+    database_path: DatabasePath = None,
+) -> list[DatabaseRow]:
     with connect_database(database_path) as connection:
         return connection.execute(
             """
@@ -383,7 +381,7 @@ def list_ready_deliveries(
         ).fetchall()
 
 
-def list_couriers(database_path: str | Path = DEFAULT_DATABASE_PATH) -> list[sqlite3.Row]:
+def list_couriers(database_path: DatabasePath = None) -> list[DatabaseRow]:
     with connect_database(database_path) as connection:
         return connection.execute(
             "SELECT courier_id, first_name, last_name FROM couriers ORDER BY courier_id"
@@ -393,7 +391,7 @@ def list_couriers(database_path: str | Path = DEFAULT_DATABASE_PATH) -> list[sql
 def assign_delivery(
     delivery_id: int,
     courier_id: int,
-    database_path: str | Path = DEFAULT_DATABASE_PATH,
+    database_path: DatabasePath = None,
 ) -> None:
     with connect_database(database_path) as connection:
         with connection:
@@ -412,8 +410,8 @@ def assign_delivery(
 
 def get_courier_deliveries(
     courier_id: int,
-    database_path: str | Path = DEFAULT_DATABASE_PATH,
-) -> list[sqlite3.Row]:
+    database_path: DatabasePath = None,
+) -> list[DatabaseRow]:
     with connect_database(database_path) as connection:
         return connection.execute(
             """
@@ -434,7 +432,7 @@ def update_delivery_status(
     delivery_id: int,
     courier_id: int,
     new_status: str,
-    database_path: str | Path = DEFAULT_DATABASE_PATH,
+    database_path: DatabasePath = None,
 ) -> None:
     with connect_database(database_path) as connection:
         with connection:
@@ -477,8 +475,8 @@ def update_delivery_status(
 
 
 def get_analytics(
-    database_path: str | Path = DEFAULT_DATABASE_PATH,
-) -> dict[str, list[sqlite3.Row]]:
+    database_path: DatabasePath = None,
+) -> dict[str, list[DatabaseRow]]:
     with connect_database(database_path) as connection:
         top_stores = connection.execute(
             """
