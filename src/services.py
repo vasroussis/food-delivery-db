@@ -3,6 +3,7 @@
 from typing import Any, Iterable
 
 from .database import DatabasePath, DatabaseRow, connect_database
+from .passwords import hash_password, verify_password
 
 
 SERVICE_FEE = 0.50
@@ -23,6 +24,123 @@ def get_customer_by_username(
             """,
             (username.strip(),),
         ).fetchone()
+
+
+def authenticate_customer(
+    username: str,
+    password: str,
+    database_path: DatabasePath = None,
+) -> DatabaseRow | None:
+    with connect_database(database_path) as connection:
+        customer = connection.execute(
+            """
+            SELECT customer_id, username,
+                   first_name || ' ' || last_name AS customer_name, email, password
+            FROM customers
+            WHERE username = ? COLLATE NOCASE
+            """,
+            (username.strip(),),
+        ).fetchone()
+        if customer is None or not verify_password(password, customer["password"]):
+            return None
+        return {
+            "customer_id": customer["customer_id"],
+            "username": customer["username"],
+            "customer_name": customer["customer_name"],
+            "email": customer["email"],
+        }
+
+
+def register_customer(
+    first_name: str,
+    last_name: str,
+    username: str,
+    email: str,
+    password: str,
+    phone: str,
+    plus_code: str,
+    address: dict[str, str],
+    database_path: DatabasePath = None,
+) -> DatabaseRow:
+    first_name = first_name.strip()
+    last_name = last_name.strip()
+    username = username.strip().lower()
+    email = email.strip().lower()
+    phone = phone.strip()
+    plus_code = plus_code.strip()
+    address = {key: value.strip() for key, value in address.items()}
+
+    if not all((first_name, last_name, username, email, password, phone)):
+        raise ValueError("All customer profile fields are required.")
+    if len(username) < 3 or len(username) > 30 or not all(
+        character.isalnum() or character in "._-" for character in username
+    ):
+        raise ValueError(
+            "Username must be 3-30 characters and use only letters, numbers, '.', '_' or '-'."
+        )
+    if email.count("@") != 1 or any(character.isspace() for character in email):
+        raise ValueError("Enter a valid email address.")
+    if len(password) < 8:
+        raise ValueError("Password must contain at least 8 characters.")
+    if not all(address.get(field) for field in ("city", "street", "number", "postal_code")):
+        raise ValueError("All delivery address fields are required.")
+
+    with connect_database(database_path) as connection:
+        with connection:
+            existing_customer = connection.execute(
+                """
+                SELECT 1
+                FROM customers
+                WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE
+                LIMIT 1
+                """,
+                (username, email),
+            ).fetchone()
+            if existing_customer is not None:
+                raise ValueError("That username or email is already registered.")
+
+            connection.execute(
+                """
+                INSERT INTO customers
+                    (first_name, last_name, username, email, password, phone, plus_code)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    first_name,
+                    last_name,
+                    username,
+                    email,
+                    hash_password(password),
+                    phone,
+                    plus_code,
+                ),
+            )
+            customer = connection.execute(
+                """
+                SELECT customer_id, username,
+                       first_name || ' ' || last_name AS customer_name, email
+                FROM customers
+                WHERE username = ?
+                """,
+                (username,),
+            ).fetchone()
+            if customer is None:
+                raise RuntimeError("The new customer record could not be retrieved.")
+
+            connection.execute(
+                """
+                INSERT INTO addresses (city, street, number, postal_code, customer_id)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    address["city"],
+                    address["street"],
+                    address["number"],
+                    address["postal_code"],
+                    customer["customer_id"],
+                ),
+            )
+            return customer
 
 
 def list_stores(

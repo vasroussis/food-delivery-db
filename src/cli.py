@@ -1,6 +1,7 @@
 """Small terminal interface for customer, store, courier, and admin demos."""
 
 from collections.abc import Callable
+import getpass
 import sqlite3
 from typing import Any
 
@@ -146,15 +147,112 @@ def _show_page_separator() -> None:
     print("\n" + "-" * 80 + "\n")
 
 
-def customer_menu() -> None:
+def _read_required_text(prompt: str) -> str | None:
     while True:
+        value = input(f"{prompt} (enter 0 to return to username): ").strip()
+        if value == "0":
+            return None
+        if value:
+            return value
+        print("This field is required. Enter 0 to return to username.")
+
+
+def _register_customer() -> Any | None:
+    print("\nCreate a customer profile")
+    first_name = _read_required_text("First name")
+    if first_name is None:
+        return None
+    last_name = _read_required_text("Last name")
+    if last_name is None:
+        return None
+    username = _read_required_text("Username")
+    if username is None:
+        return None
+    email = _read_required_text("Email")
+    if email is None:
+        return None
+    phone = _read_required_text("Phone number")
+    if phone is None:
+        return None
+
+    while True:
+        password = getpass.getpass(
+            "Password (at least 8 characters; enter 0 to return to username): "
+        )
+        if password == "0":
+            return None
+        if not password:
+            print("Password is required. Enter 0 to return to username.")
+            continue
+        if len(password) < 8:
+            print("Password must contain at least 8 characters.")
+            continue
+        password_confirmation = getpass.getpass(
+            "Confirm password (enter 0 to return to username): "
+        )
+        if password_confirmation == "0":
+            return None
+        if not password_confirmation:
+            print("Password confirmation is required. Enter 0 to return to username.")
+            continue
+        if password != password_confirmation:
+            print("Passwords do not match. Try again.")
+            continue
+        break
+
+    print("\nAdd your first delivery address")
+    address: dict[str, str] = {}
+    for field, prompt in (
+        ("city", "City"),
+        ("street", "Street"),
+        ("number", "Street number"),
+        ("postal_code", "Postal code"),
+    ):
+        value = _read_required_text(prompt)
+        if value is None:
+            return None
+        address[field] = value
+
+    try:
+        customer = services.register_customer(
+            first_name=first_name,
+            last_name=last_name,
+            username=username,
+            email=email,
+            password=password,
+            phone=phone,
+            plus_code="",
+            address=address,
+        )
+    except (ValueError, sqlite3.Error, libsql.Error) as error:
+        print(f"Could not create profile: {error}")
+        return None
+
+    print("Profile created successfully.")
+    return customer
+
+
+def customer_menu() -> None:
+    customer = None
+    while customer is None:
         username = input("Username (blank to go back): ").strip()
         if not username:
             return
-        customer = services.get_customer_by_username(username)
-        if customer is not None:
-            break
-        print("There is no customer listed with this username. Try again!")
+        existing_customer = services.get_customer_by_username(username)
+        if existing_customer is None:
+            choice = input(
+                "No username found. Try again or sign up? (1/2): "
+            ).strip()
+            if choice == "2":
+                customer = _register_customer()
+            elif choice != "1":
+                print("Enter 1 to try another username or 2 to sign up.")
+            continue
+
+        password = getpass.getpass("Password: ")
+        customer = services.authenticate_customer(username, password)
+        if customer is None:
+            print("Incorrect username or password. Try again!")
 
     print("\nCustomer profile:")
     _show_rows([customer], [

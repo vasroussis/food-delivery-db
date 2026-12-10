@@ -10,6 +10,8 @@ from typing import Any, Generator
 import libsql
 from dotenv import load_dotenv
 
+from .passwords import hash_password, is_password_hash
+
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / "food_delivery.db"
@@ -158,6 +160,20 @@ def _migrate_customer_usernames(connection: DatabaseConnection) -> None:
         )
 
 
+def _migrate_customer_passwords(connection: DatabaseConnection) -> None:
+    """Hash passwords stored in plaintext by earlier versions."""
+    customers = connection.execute(
+        "SELECT customer_id, password FROM customers"
+    ).fetchall()
+    for customer in customers:
+        password = customer["password"]
+        if not is_password_hash(password):
+            connection.execute(
+                "UPDATE customers SET password = ? WHERE customer_id = ?",
+                (hash_password(password), customer["customer_id"]),
+            )
+
+
 def _execute_script(connection: DatabaseConnection, script: str) -> None:
     """Run a SQLite script statement-by-statement, including trigger bodies."""
     statement = ""
@@ -225,9 +241,11 @@ def initialize_database(
             _migrate_reviews(connection)
         _execute_script(connection, schema_path.read_text(encoding="utf-8"))
         _migrate_customer_usernames(connection)
+        _migrate_customer_passwords(connection)
         connection.commit()
         if seed_if_empty and _database_is_empty(connection):
             _execute_script(connection, seed_path.read_text(encoding="utf-8"))
+            _migrate_customer_passwords(connection)
             connection.commit()
 
 
@@ -263,6 +281,7 @@ def migrate_local_database(source_path: str | Path = DEFAULT_DATABASE_PATH) -> N
         local_connection.row_factory = sqlite3.Row
         _migrate_reviews(local_connection)
         _migrate_customer_usernames(local_connection)
+        _migrate_customer_passwords(local_connection)
         local_connection.commit()
         source_tables = {
             row["name"]
