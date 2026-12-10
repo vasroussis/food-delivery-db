@@ -86,11 +86,14 @@ See the [Turso Python quickstart](https://docs.turso.tech/sdk/python/quickstart)
 - Courier: view ready deliveries, self-assign, mark picked up, and mark delivered. The
   "My deliveries" list retains delivered jobs so their final status remains visible.
 - Customer: submit one review per successfully delivered order.
+- Customer selection uses a username and displays only that matching demo profile.
 - Analytics/Admin: view average customer ratings and delivered order value, submitted review
   comments, popular products and extras, and average pickup-to-delivery time per courier.
 
-Demo customer, store, courier IDs and sample data are displayed in their respective menus;
-authentication is intentionally omitted.
+Demo customer usernames are `customer_1`, `customer_2`, and `customer_3`. Store and courier
+IDs are displayed in their respective menus. Customer username lookup is a demo convenience,
+not authentication; a real app must verify a user's identity before showing personal data.
+On startup, existing customer records without usernames are assigned `customer_<customer_id>`.
 
 ## Database design notes
 

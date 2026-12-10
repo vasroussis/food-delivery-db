@@ -132,6 +132,32 @@ def _migrate_reviews(connection: sqlite3.Connection) -> None:
         raise
 
 
+def _migrate_customer_usernames(connection: DatabaseConnection) -> None:
+    """Add usernames to existing customer tables and fill legacy rows."""
+    columns = connection.execute("PRAGMA table_info(customers)").fetchall()
+    if not columns:
+        return
+
+    has_username = "username" in {column["name"] for column in columns}
+    if not has_username:
+        connection.execute("ALTER TABLE customers ADD COLUMN username TEXT")
+
+    connection.execute(
+        """
+        UPDATE customers
+        SET username = 'customer_' || customer_id
+        WHERE username IS NULL OR TRIM(username) = ''
+        """
+    )
+    if not has_username:
+        connection.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_username
+            ON customers(username)
+            """
+        )
+
+
 def _execute_script(connection: DatabaseConnection, script: str) -> None:
     """Run a SQLite script statement-by-statement, including trigger bodies."""
     statement = ""
@@ -198,6 +224,7 @@ def initialize_database(
         if database_path is not None:
             _migrate_reviews(connection)
         _execute_script(connection, schema_path.read_text(encoding="utf-8"))
+        _migrate_customer_usernames(connection)
         connection.commit()
         if seed_if_empty and _database_is_empty(connection):
             _execute_script(connection, seed_path.read_text(encoding="utf-8"))
@@ -235,6 +262,8 @@ def migrate_local_database(source_path: str | Path = DEFAULT_DATABASE_PATH) -> N
     with closing(sqlite3.connect(source)) as local_connection:
         local_connection.row_factory = sqlite3.Row
         _migrate_reviews(local_connection)
+        _migrate_customer_usernames(local_connection)
+        local_connection.commit()
         source_tables = {
             row["name"]
             for row in local_connection.execute(

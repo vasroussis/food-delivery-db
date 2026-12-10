@@ -9,15 +9,20 @@ SERVICE_FEE = 0.50
 DELIVERY_COST = 2.50
 
 
-def list_customers(database_path: DatabasePath = None) -> list[DatabaseRow]:
+def get_customer_by_username(
+    username: str,
+    database_path: DatabasePath = None,
+) -> DatabaseRow | None:
     with connect_database(database_path) as connection:
         return connection.execute(
             """
-            SELECT customer_id, first_name || ' ' || last_name AS customer_name, email
+            SELECT customer_id, username,
+                   first_name || ' ' || last_name AS customer_name, email
             FROM customers
-            ORDER BY last_name, first_name
-            """
-        ).fetchall()
+            WHERE username = ? COLLATE NOCASE
+            """,
+            (username.strip(),),
+        ).fetchone()
 
 
 def list_stores(

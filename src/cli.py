@@ -147,11 +147,23 @@ def _show_page_separator() -> None:
 
 
 def customer_menu() -> None:
-    customers = services.list_customers()
-    customer = _choose_row(customers, "Customer ID: ", "customer_id", [
-        ("Customer ID", "customer_id"), ("Name", "customer_name"), ("Email", "email"),
+    while True:
+        username = input("Username (blank to go back): ").strip()
+        if not username:
+            return
+        customer = services.get_customer_by_username(username)
+        if customer is not None:
+            break
+        print("There is no customer listed with this username. Try again!")
+
+    print("\nCustomer profile:")
+    _show_rows([customer], [
+        ("Customer ID", "customer_id"), ("Username", "username"),
+        ("Name", "customer_name"), ("Email", "email"),
     ])
-    if customer is None:
+    confirmation = input("Is this you? Continue as this customer? (y/n): ").strip().lower()
+    if confirmation not in {"y", "yes"}:
+        print("Customer selection cancelled.")
         return
 
     while True:

@@ -6,11 +6,11 @@ VALUES
     ('CHAIN03_PATRA_01', 'Wok This Way', '+30 2610 100303', 'Asian', 10.00, '12:00', '23:30', 'GJ5J+8M Patras');
 
 INSERT INTO customers
-    (customer_id, first_name, last_name, email, password, phone, plus_code)
+    (customer_id, first_name, last_name, username, email, password, phone, plus_code)
 VALUES
-    (1, 'Eleni', 'Papadopoulou', 'eleni@example.edu', 'demo123', '+30 690 100 0001', 'GJ5J+2P Patras'),
-    (2, 'Nikos', 'Georgiou', 'nikos@example.edu', 'demo123', '+30 690 100 0002', 'GJ5J+3R Patras'),
-    (3, 'Maria', 'Dimitriou', 'maria@example.edu', 'demo123', '+30 690 100 0003', 'GJ5J+5T Patras');
+    (1, 'Eleni', 'Papadopoulou', 'customer_1', 'eleni@example.edu', 'demo123', '+30 690 100 0001', 'GJ5J+2P Patras'),
+    (2, 'Nikos', 'Georgiou', 'customer_2', 'nikos@example.edu', 'demo123', '+30 690 100 0002', 'GJ5J+3R Patras'),
+    (3, 'Maria', 'Dimitriou', 'customer_3', 'maria@example.edu', 'demo123', '+30 690 100 0003', 'GJ5J+5T Patras');
 
 INSERT INTO addresses
     (address_id, city, street, number, postal_code, customer_id, store_id)
