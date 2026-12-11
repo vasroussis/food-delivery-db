@@ -72,11 +72,11 @@ def register_customer(
 
     if not all((first_name, last_name, username, email, password, phone)):
         raise ValueError("All customer profile fields are required.")
-    if len(username) < 3 or len(username) > 30 or not all(
+    if len(username) < 5 or len(username) > 30 or not all(
         character.isalnum() or character in "._-" for character in username
     ):
         raise ValueError(
-            "Username must be 3-30 characters and use only letters, numbers, '.', '_' or '-'."
+            "Username must be 5-30 characters and use only letters, numbers, '.', '_' or '-'."
         )
     if email.count("@") != 1 or any(character.isspace() for character in email):
         raise ValueError("Enter a valid email address.")

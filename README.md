@@ -87,8 +87,9 @@ See the [Turso Python quickstart](https://docs.turso.tech/sdk/python/quickstart)
   "My deliveries" list retains delivered jobs so their final status remains visible.
 - Customer: submit one review per successfully delivered order.
 - Customers sign in with a username and password. New customers can create a profile with
-  their name, username, email, password, phone, and first delivery address. The legacy
-  Plus Code field is left blank for new profiles; orders use the saved delivery address.
+  their name, username, email, password, phone, and first delivery address. Usernames
+  must be 5-30 characters and use letters, numbers, '.', '_' or '-'. The legacy Plus Code
+  field is left blank for new profiles; orders use the saved delivery address.
 - Analytics/Admin: view average customer ratings and delivered order value, submitted review
   comments, popular products and extras, and average pickup-to-delivery time per courier.
 

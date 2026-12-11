@@ -147,9 +147,12 @@ def _show_page_separator() -> None:
     print("\n" + "-" * 80 + "\n")
 
 
-def _read_required_text(prompt: str) -> str | None:
+def _read_required_text(prompt: str, instruction: str | None = None) -> str | None:
+    prompt_instruction = "enter 0 to return to username"
+    if instruction is not None:
+        prompt_instruction = f"{instruction}; {prompt_instruction}"
     while True:
-        value = input(f"{prompt} (enter 0 to return to username): ").strip()
+        value = input(f"{prompt} ({prompt_instruction}): ").strip()
         if value == "0":
             return None
         if value:
@@ -165,9 +168,22 @@ def _register_customer() -> Any | None:
     last_name = _read_required_text("Last name")
     if last_name is None:
         return None
-    username = _read_required_text("Username")
-    if username is None:
-        return None
+    while True:
+        username = _read_required_text(
+            "Username",
+            instruction="must be at least 5 characters",
+        )
+        if username is None:
+            return None
+        if len(username) < 5:
+            print("Username is too short. Please enter at least 5 characters.")
+            continue
+        if services.get_customer_by_username(username) is None:
+            break
+        print(
+            "This username is already used by another customer. "
+            "Please enter another one!"
+        )
     email = _read_required_text("Email")
     if email is None:
         return None
@@ -235,9 +251,14 @@ def _register_customer() -> Any | None:
 def customer_menu() -> None:
     customer = None
     while customer is None:
-        username = input("Username (blank to go back): ").strip()
+        username = input(
+            "Username (at least 5 characters; blank to go back): "
+        ).strip()
         if not username:
             return
+        if len(username) < 5:
+            print("Username is too short. Please enter at least 5 characters.")
+            continue
         existing_customer = services.get_customer_by_username(username)
         if existing_customer is None:
             choice = input(
@@ -245,14 +266,18 @@ def customer_menu() -> None:
             ).strip()
             if choice == "2":
                 customer = _register_customer()
+                if customer is None:
+                    print()
             elif choice != "1":
                 print("Enter 1 to try another username or 2 to sign up.")
             continue
 
-        password = getpass.getpass("Password: ")
-        customer = services.authenticate_customer(username, password)
-        if customer is None:
-            print("Incorrect username or password. Try again!")
+        print("Username exists, please enter the password!")
+        while customer is None:
+            password = getpass.getpass("Password: ")
+            customer = services.authenticate_customer(username, password)
+            if customer is None:
+                print("Password invalid, please enter the right password!")
 
     print("\nCustomer profile:")
     _show_rows([customer], [

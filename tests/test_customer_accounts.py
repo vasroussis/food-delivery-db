@@ -33,6 +33,54 @@ class CustomerAccountTests(unittest.TestCase):
             services.authenticate_customer("customer_1", "wrong-password", self.database_path)
         )
 
+    def test_customer_menu_confirms_username_and_reports_invalid_password(self) -> None:
+        inputs = iter(["abc", "customer_1", "y", "0"])
+        passwords = iter(["wrong-password", "demo123"])
+        prompts = []
+        looked_up_usernames = []
+        output = io.StringIO()
+        get_customer = services.get_customer_by_username
+        authenticate_customer = services.authenticate_customer
+
+        with (
+            patch.object(
+                cli.services,
+                "get_customer_by_username",
+                side_effect=lambda username: (
+                    looked_up_usernames.append(username)
+                    or get_customer(username, self.database_path)
+                ),
+            ),
+            patch.object(
+                cli.services,
+                "authenticate_customer",
+                side_effect=lambda username, password: authenticate_customer(
+                    username, password, self.database_path
+                ),
+            ),
+            patch(
+                "builtins.input",
+                side_effect=lambda prompt="": prompts.append(prompt) or next(inputs),
+            ),
+            patch("src.cli.getpass.getpass", side_effect=lambda _prompt="": next(passwords)),
+            contextlib.redirect_stdout(output),
+        ):
+            cli.customer_menu()
+
+        result = output.getvalue()
+        self.assertEqual(
+            prompts.count("Username (at least 5 characters; blank to go back): "),
+            2,
+        )
+        self.assertEqual(looked_up_usernames, ["customer_1"])
+        self.assertIn(
+            "Username is too short. Please enter at least 5 characters.",
+            result,
+        )
+        self.assertIn("Username exists, please enter the password!", result)
+        self.assertIn("Password invalid, please enter the right password!", result)
+        self.assertIn("Customer profile:", result)
+
     def test_existing_plaintext_password_is_upgraded_on_startup(self) -> None:
         legacy_path = Path(self.temp_dir.name) / "legacy.db"
         with connect_database(legacy_path) as connection:
@@ -106,11 +154,31 @@ class CustomerAccountTests(unittest.TestCase):
         self.assertTrue(is_password_hash(row["password"]))
         self.assertEqual(address_count, 1)
 
+    def test_registration_rejects_usernames_shorter_than_five_characters(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Username must be 5-30 characters"):
+            services.register_customer(
+                first_name="Ada",
+                last_name="Lovelace",
+                username="abcd",
+                email="ada@example.edu",
+                password="long-demo-password",
+                phone="+1 555 0100",
+                plus_code="849VCWC8+R9",
+                address={
+                    "city": "London",
+                    "street": "St James's Square",
+                    "number": "1",
+                    "postal_code": "SW1Y 4LB",
+                },
+                database_path=self.database_path,
+            )
+
     def test_unknown_username_can_register_from_customer_menu(self) -> None:
         get_customer = services.get_customer_by_username
         register_customer = services.register_customer
         inputs = iter([
-            "ada_l", "2", "Ada", "Lovelace", "ada_l", "ada@example.edu",
+            "ada_l", "2", "Ada", "Lovelace", "customer_1", "abc", "ada_l",
+            "ada@example.edu",
             "+1 555 0100", "London", "St James's Square", "1", "SW1Y 4LB",
             "y", "0",
         ])
@@ -142,6 +210,22 @@ class CustomerAccountTests(unittest.TestCase):
             cli.customer_menu()
 
         self.assertIn("No username found. Try again or sign up? (1/2): ", prompts)
+        self.assertEqual(
+            prompts.count(
+                "Username (must be at least 5 characters; "
+                "enter 0 to return to username): "
+            ),
+            3,
+        )
+        self.assertIn(
+            "This username is already used by another customer. "
+            "Please enter another one!",
+            output.getvalue(),
+        )
+        self.assertIn(
+            "Username is too short. Please enter at least 5 characters.",
+            output.getvalue(),
+        )
         self.assertIn("Profile created successfully.", output.getvalue())
         self.assertIn("Ada Lovelace", output.getvalue())
 
@@ -168,6 +252,7 @@ class CustomerAccountTests(unittest.TestCase):
 
         self.assertIn("Last name (enter 0 to return to username): ", prompts)
         self.assertNotIn("Profile created successfully.", output.getvalue())
+        self.assertTrue(output.getvalue().endswith("Create a customer profile\n\n"))
         self.assertIsNone(
             get_customer("ada", self.database_path)
         )
