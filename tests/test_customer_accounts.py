@@ -258,5 +258,30 @@ class CustomerAccountTests(unittest.TestCase):
         )
 
 
+class CourierMenuTests(unittest.TestCase):
+    def test_blank_courier_id_returns_without_number_error(self) -> None:
+        prompts = []
+        output = io.StringIO()
+        couriers = [
+            {"courier_id": 1, "first_name": "Petros", "last_name": "Ioannou"}
+        ]
+
+        with (
+            patch.object(cli.services, "list_couriers", return_value=couriers),
+            patch(
+                "builtins.input",
+                side_effect=lambda prompt="": prompts.append(prompt) or "",
+            ),
+            contextlib.redirect_stdout(output),
+        ):
+            cli.courier_menu()
+
+        self.assertEqual(
+            prompts,
+            ["Enter courier ID (blank to go back): "],
+        )
+        self.assertNotIn("Enter a whole number.", output.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

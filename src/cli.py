@@ -53,12 +53,24 @@ def _choose_row(
     prompt: str,
     key: str,
     columns: list[tuple[str, str]] | None = None,
+    blank_to_cancel: bool = False,
 ) -> Any | None:
     if not rows:
         print("No records found.")
         return None
     _show_rows(rows, columns or [(str(key).replace("_", " ").title(), key)])
-    selected = _read_int(prompt)
+    if blank_to_cancel:
+        while True:
+            raw_selection = input(prompt).strip()
+            if not raw_selection:
+                return None
+            try:
+                selected = int(raw_selection)
+                break
+            except ValueError:
+                print("Enter a whole number or leave blank to go back.")
+    else:
+        selected = _read_int(prompt)
     return next((row for row in rows if row[key] == selected), None)
 
 
@@ -501,9 +513,17 @@ def store_menu() -> None:
 
 def courier_menu() -> None:
     couriers = services.list_couriers()
-    courier = _choose_row(couriers, "Courier ID: ", "courier_id", [
-        ("Courier ID", "courier_id"), ("First name", "first_name"), ("Last name", "last_name"),
-    ])
+    courier = _choose_row(
+        couriers,
+        "Enter courier ID (blank to go back): ",
+        "courier_id",
+        [
+            ("Courier ID", "courier_id"),
+            ("First name", "first_name"),
+            ("Last name", "last_name"),
+        ],
+        blank_to_cancel=True,
+    )
     if courier is None:
         return
     courier_id = courier["courier_id"]
