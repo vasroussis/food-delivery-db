@@ -260,6 +260,126 @@ def _register_customer() -> Any | None:
     return customer
 
 
+def _collect_order_items() -> list[dict[str, Any]]:
+    items = []
+    while True:
+        raw_product_id = input("Product ID (press Enter or 0 to finish): ").strip()
+        if not raw_product_id or raw_product_id == "0":
+            break
+        try:
+            product_id = int(raw_product_id)
+        except ValueError:
+            print("Please enter a product ID or press Enter to finish.")
+            continue
+
+        while True:
+            quantity = _read_int("Quantity: ")
+            if quantity > 0:
+                break
+            print("Quantity must be a positive whole number.")
+
+        available_extras = services.get_product_extras(product_id)
+        customized_items = []
+        remaining_quantity = quantity
+        if available_extras:
+            _show_rows(available_extras, [
+                ("Extra ID", "extra_id"), ("Name", "name"), ("Price", "current_price"),
+            ])
+            print(
+                "Choose extras and a quantity for each combination. "
+                "Press Enter when done; remaining servings will have no extras."
+            )
+            available_ids = {
+                int(extra["extra_id"])
+                for extra in available_extras
+            }
+            extra_names = {
+                int(extra["extra_id"]): str(extra["name"])
+                for extra in available_extras
+            }
+            available_options = ", ".join(
+                f"{extra['extra_id']} ({extra['name']})"
+                for extra in available_extras
+            )
+            while True:
+                remaining_word = (
+                    "serving" if remaining_quantity == 1 else "servings"
+                )
+                raw_extras = input(
+                    f"Extras for the remaining {remaining_quantity} {remaining_word} "
+                    "(IDs separated by commas; Enter when done): "
+                ).strip()
+                if not raw_extras:
+                    break
+                try:
+                    extra_ids = [
+                        int(value.strip())
+                        for value in raw_extras.split(",")
+                        if value.strip()
+                    ]
+                except ValueError:
+                    print(f"Choose extras from the list: {available_options}.")
+                    continue
+                if not extra_ids or not set(extra_ids).issubset(available_ids):
+                    print(f"Choose extras from the list: {available_options}.")
+                    continue
+                extra_ids = list(dict.fromkeys(extra_ids))
+                selected_extra_names = ", ".join(
+                    extra_names[extra_id] for extra_id in extra_ids
+                )
+
+                while True:
+                    remaining_word = (
+                        "serving" if remaining_quantity == 1 else "servings"
+                    )
+                    raw_customized_quantity = input(
+                        f"How many of the remaining {remaining_quantity} "
+                        f"{remaining_word} should "
+                        f"include {selected_extra_names}? (1-{remaining_quantity}): "
+                    ).strip()
+                    try:
+                        customized_quantity = int(raw_customized_quantity)
+                    except ValueError:
+                        print(f"Enter a number from 1 to {remaining_quantity}.")
+                        continue
+                    if 1 <= customized_quantity <= remaining_quantity:
+                        break
+                    print(f"Enter a number from 1 to {remaining_quantity}.")
+
+                customized_items.extend(
+                    {
+                        "product_id": product_id,
+                        "quantity": 1,
+                        "extra_ids": extra_ids,
+                    }
+                    for _ in range(customized_quantity)
+                )
+                serving_word = "serving" if customized_quantity == 1 else "servings"
+                print(
+                    f"Added {customized_quantity} {serving_word} with "
+                    f"{selected_extra_names}."
+                )
+                remaining_quantity -= customized_quantity
+                if not remaining_quantity:
+                    break
+
+        if customized_items and remaining_quantity:
+            remaining_word = "serving" if remaining_quantity == 1 else "servings"
+            print(
+                f"The remaining {remaining_quantity} {remaining_word} "
+                "will have no extras."
+            )
+        items.extend(customized_items)
+        if remaining_quantity:
+            items.append({
+                "product_id": product_id,
+                "quantity": remaining_quantity,
+                "extra_ids": [],
+            })
+
+    return items
+
+
 def customer_menu() -> None:
     customer = None
     while customer is None:
@@ -341,33 +461,7 @@ def customer_menu() -> None:
             if input("Place an order at this store? (y/N): ").strip().lower() != "y":
                 _show_page_separator()
                 continue
-            items = []
-            while True:
-                raw_product_id = input("Product ID (press Enter or 0 to finish): ").strip()
-                if not raw_product_id or raw_product_id == "0":
-                    break
-                try:
-                    product_id = int(raw_product_id)
-                except ValueError:
-                    print("Enter a whole-number product ID, or press Enter to finish.")
-                    continue
-                quantity = _read_int("Quantity: ")
-                available_extras = services.get_product_extras(product_id)
-                if available_extras:
-                    _show_rows(available_extras, [
-                        ("Extra ID", "extra_id"), ("Name", "name"), ("Price", "current_price"),
-                    ])
-                raw_extras = input("Extra IDs (comma-separated, blank for none): ").strip()
-                try:
-                    extra_ids = [int(value.strip()) for value in raw_extras.split(",") if value.strip()]
-                except ValueError:
-                    print("Invalid extra IDs; no extras added to this item.")
-                    extra_ids = []
-                items.append({
-                    "product_id": product_id,
-                    "quantity": quantity,
-                    "extra_ids": extra_ids,
-                })
+            items = _collect_order_items()
             addresses = services.get_customer_addresses(customer["customer_id"])
             address = _choose_delivery_address(addresses)
             if address is None:

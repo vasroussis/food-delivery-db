@@ -80,7 +80,8 @@ See the [Turso Python quickstart](https://docs.turso.tech/sdk/python/quickstart)
 - 3 stores, 10 products, 6 extra ingredients, 3 customers, and 2 couriers.
 - 3 completed sample orders, with saved prices, payments, and deliveries. No ratings are
   pre-seeded; customers rate a store after a successful delivery.
-- Customer: browse/filter stores, inspect product extras, place orders, and view history.
+- Customer: browse/filter stores, inspect product extras, customize extras for selected
+  units in a quantity, place orders, and view history.
 - Store: inspect incoming order lines and extras, advance `Pending` → `Preparing` → `Ready`,
   and change current menu prices without changing historical order snapshots.
 - Courier: view ready deliveries, self-assign, mark picked up, and mark delivered. The
