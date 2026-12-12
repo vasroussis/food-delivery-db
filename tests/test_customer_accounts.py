@@ -283,6 +283,24 @@ class CustomerAccountTests(unittest.TestCase):
 
 
 class CourierMenuTests(unittest.TestCase):
+    def test_unknown_order_id_reports_that_it_was_not_found(self) -> None:
+        output = io.StringIO()
+        with (
+            patch("builtins.input", return_value="22"),
+            contextlib.redirect_stdout(output),
+        ):
+            selected = cli._choose_row(
+                [{"order_id": 11}],
+                "Order ID: ",
+                "order_id",
+            )
+
+        self.assertIsNone(selected)
+        self.assertIn(
+            "Order ID 22 was not found in the listed records.",
+            output.getvalue(),
+        )
+
     def test_blank_courier_id_returns_without_number_error(self) -> None:
         prompts = []
         output = io.StringIO()

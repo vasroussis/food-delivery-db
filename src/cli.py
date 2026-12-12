@@ -81,7 +81,14 @@ def _choose_row(
                 print("Enter a whole number or leave blank to go back.")
     else:
         selected = _read_int(prompt)
-    return next((row for row in rows if row[key] == selected), None)
+    row = next((row for row in rows if row[key] == selected), None)
+    if row is None:
+        label = " ".join(
+            part.upper() if part == "id" else part.title()
+            for part in key.split("_")
+        )
+        print(f"{label} {selected} was not found in the listed records.")
+    return row
 
 
 def _choose_indexed_row(
