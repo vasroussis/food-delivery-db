@@ -48,6 +48,16 @@ def _read_int(prompt: str) -> int:
             print("Enter a whole number.")
 
 
+def _confirm_yes_no(prompt: str, *, default: bool = False) -> bool:
+    while True:
+        response = input(prompt).strip().lower()
+        if response in {"y", "yes"}:
+            return True
+        if response in {"n", "no"} or not response:
+            return default
+        print("Please answer y or n.")
+
+
 def _choose_row(
     rows: list[Any],
     prompt: str,
@@ -458,7 +468,7 @@ def customer_menu() -> None:
                     _show_rows(extras, [
                         ("Extra ID", "extra_id"), ("Name", "name"), ("Price", "current_price"),
                     ])
-            if input("Place an order at this store? (y/N): ").strip().lower() != "y":
+            if not _confirm_yes_no("Place an order at this store? (y/N): "):
                 _show_page_separator()
                 continue
             items = _collect_order_items()

@@ -19,6 +19,30 @@ class CustomerAccountTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
 
+    def test_order_confirmation_reprompts_on_unrecognized_answer(self) -> None:
+        answers = iter(["6", "y"])
+        prompts = []
+        output = io.StringIO()
+
+        with (
+            patch(
+                "builtins.input",
+                side_effect=lambda prompt="": prompts.append(prompt) or next(answers),
+            ),
+            contextlib.redirect_stdout(output),
+        ):
+            confirmed = cli._confirm_yes_no("Place an order at this store? (y/N): ")
+
+        self.assertTrue(confirmed)
+        self.assertEqual(
+            prompts,
+            [
+                "Place an order at this store? (y/N): ",
+                "Place an order at this store? (y/N): ",
+            ],
+        )
+        self.assertIn("Please answer y or n.", output.getvalue())
+
     def test_seed_passwords_are_hashed_and_demo_login_works(self) -> None:
         with connect_database(self.database_path) as connection:
             row = connection.execute(
