@@ -445,14 +445,14 @@ def customer_menu() -> None:
             if store is None:
                 continue
             store_id = store["store_id"]
-            menu = services.get_store_menu(store_id)
+            menu = services.get_store_menu_with_extras(store_id)
             _show_rows(menu, [
                 ("Product ID", "product_id"), ("Product", "name"),
                 ("Category", "category"), ("Price", "current_price"),
                 ("Description", "description"),
             ])
             for product in menu:
-                extras = services.get_product_extras(product["product_id"])
+                extras = product["extras"]
                 if extras:
                     print(f"Extras for {product['name']}:")
                     _show_rows(extras, [

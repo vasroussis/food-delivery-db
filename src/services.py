@@ -1,5 +1,6 @@
 """Business operations and parameterized SQL for the CLI and future UIs."""
 
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Iterable
 
 from .database import DatabasePath, DatabaseRow, connect_database
@@ -8,6 +9,32 @@ from .passwords import hash_password, verify_password
 
 SERVICE_FEE = 0.50
 DELIVERY_COST = 2.50
+
+
+def _money(value: Any) -> Decimal:
+    return Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _pagination_clause(
+    limit: int | None,
+    offset: int,
+) -> tuple[str, tuple[int, ...]]:
+    if limit is not None and (
+        not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0
+    ):
+        raise ValueError("limit must be a positive integer.")
+    if (
+        not isinstance(offset, int)
+        or isinstance(offset, bool)
+        or offset < 0
+    ):
+        raise ValueError("offset must be a non-negative integer.")
+
+    if limit is None:
+        if offset == 0:
+            return "", ()
+        return " LIMIT -1 OFFSET ?", (offset,)
+    return " LIMIT ? OFFSET ?", (limit, offset)
 
 
 def get_customer_by_username(
@@ -178,6 +205,50 @@ def get_store_menu(
         ).fetchall()
 
 
+def get_store_menu_with_extras(
+    store_id: str,
+    database_path: DatabasePath = None,
+) -> list[dict[str, Any]]:
+    with connect_database(database_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT p.product_id, p.name, c.name AS category, p.current_price,
+                   p.discount, p.description, e.extra_id,
+                   e.name AS extra_name, e.current_price AS extra_current_price
+            FROM products AS p
+            JOIN categories AS c ON c.category_id = p.category_id
+            LEFT JOIN product_extras AS pe ON pe.product_id = p.product_id
+            LEFT JOIN extra_ingredients AS e ON e.extra_id = pe.extra_id
+            WHERE p.store_id = ?
+            ORDER BY c.name, p.name, e.name
+            """,
+            (store_id,),
+        ).fetchall()
+
+    products: dict[int, dict[str, Any]] = {}
+    for row in rows:
+        product_id = int(row["product_id"])
+        product = products.get(product_id)
+        if product is None:
+            product = {
+                "product_id": product_id,
+                "name": row["name"],
+                "category": row["category"],
+                "current_price": row["current_price"],
+                "discount": row["discount"],
+                "description": row["description"],
+                "extras": [],
+            }
+            products[product_id] = product
+        if row["extra_id"] is not None:
+            product["extras"].append({
+                "extra_id": row["extra_id"],
+                "name": row["extra_name"],
+                "current_price": row["extra_current_price"],
+            })
+    return list(products.values())
+
+
 def get_product_extras(
     product_id: int,
     database_path: DatabasePath = None,
@@ -225,10 +296,83 @@ def place_order(
             if address is None:
                 raise ValueError("The selected delivery address does not belong to this customer.")
 
-            if connection.execute(
-                "SELECT 1 FROM stores WHERE store_id = ?", (store_id,)
-            ).fetchone() is None:
+            store = connection.execute(
+                "SELECT min_order FROM stores WHERE store_id = ?", (store_id,)
+            ).fetchone()
+            if store is None:
                 raise ValueError("Store not found.")
+
+            minimum_order = _money(store["min_order"])
+            prepared_items: list[
+                tuple[int, int, Decimal, list[tuple[int, Decimal]]]
+            ] = []
+            subtotal = Decimal("0.00")
+            for item in item_list:
+                product_id = int(item["product_id"])
+                quantity = int(item["quantity"])
+                if quantity <= 0:
+                    raise ValueError("Product quantity must be greater than zero.")
+                product = connection.execute(
+                    """
+                    SELECT current_price, discount
+                    FROM products
+                    WHERE product_id = ? AND store_id = ?
+                    """,
+                    (product_id, store_id),
+                ).fetchone()
+                if product is None:
+                    raise ValueError(f"Product {product_id} is not available from this store.")
+
+                current_price = Decimal(str(product["current_price"]))
+                discount = Decimal(str(product["discount"]))
+                unit_price = _money(current_price * (Decimal("100") - discount) / 100)
+
+                extra_ids = list(dict.fromkeys(
+                    int(extra_id) for extra_id in item.get("extra_ids", [])
+                ))
+                extras_by_id: dict[int, Decimal] = {}
+                if extra_ids:
+                    placeholders = ", ".join("?" for _ in extra_ids)
+                    extras = connection.execute(
+                        f"""
+                        SELECT e.extra_id, e.current_price
+                        FROM extra_ingredients AS e
+                        JOIN product_extras AS pe ON pe.extra_id = e.extra_id
+                        WHERE pe.product_id = ? AND e.extra_id IN ({placeholders})
+                        """,
+                        (product_id, *extra_ids),
+                    ).fetchall()
+                    extras_by_id = {
+                        int(extra["extra_id"]): _money(extra["current_price"])
+                        for extra in extras
+                    }
+                    for extra_id in extra_ids:
+                        if extra_id not in extras_by_id:
+                            raise ValueError(
+                                f"Extra {extra_id} is not available for product {product_id}."
+                            )
+
+                selected_extras = [
+                    (extra_id, extras_by_id[extra_id])
+                    for extra_id in extra_ids
+                ]
+                subtotal += unit_price * quantity
+                subtotal += sum(
+                    (
+                        extra_price * quantity
+                        for _, extra_price in selected_extras
+                    ),
+                    Decimal("0.00"),
+                )
+                prepared_items.append(
+                    (product_id, quantity, unit_price, selected_extras)
+                )
+
+            if subtotal < minimum_order:
+                raise ValueError(
+                    f"Order subtotal {subtotal:.2f} is below the store minimum "
+                    f"of {minimum_order:.2f}."
+                )
 
             address_snapshot = (
                 f"{address['street']} {address['number']}, "
@@ -244,54 +388,25 @@ def place_order(
             )
             order_id = int(cursor.lastrowid)
 
-            for item in item_list:
-                product_id = int(item["product_id"])
-                quantity = int(item["quantity"])
-                if quantity <= 0:
-                    raise ValueError("Product quantity must be greater than zero.")
-                product = connection.execute(
-                    """
-                    SELECT current_price
-                    FROM products
-                    WHERE product_id = ? AND store_id = ?
-                    """,
-                    (product_id, store_id),
-                ).fetchone()
-                if product is None:
-                    raise ValueError(f"Product {product_id} is not available from this store.")
-
+            for product_id, quantity, unit_price, selected_extras in prepared_items:
                 line_cursor = connection.execute(
                     """
                     INSERT INTO order_lines
                         (order_id, product_id, quantity, unit_price_snapshot)
                     VALUES (?, ?, ?, ?)
                     """,
-                    (order_id, product_id, quantity, product["current_price"]),
+                    (order_id, product_id, quantity, float(unit_price)),
                 )
                 line_id = int(line_cursor.lastrowid)
 
-                extra_ids = list(dict.fromkeys(int(extra_id) for extra_id in item.get("extra_ids", [])))
-                for extra_id in extra_ids:
-                    extra = connection.execute(
-                        """
-                        SELECT e.current_price
-                        FROM extra_ingredients AS e
-                        JOIN product_extras AS pe ON pe.extra_id = e.extra_id
-                        WHERE pe.product_id = ? AND e.extra_id = ?
-                        """,
-                        (product_id, extra_id),
-                    ).fetchone()
-                    if extra is None:
-                        raise ValueError(
-                            f"Extra {extra_id} is not available for product {product_id}."
-                        )
+                for extra_id, extra_price in selected_extras:
                     connection.execute(
                         """
                         INSERT INTO order_line_extras
                             (line_id, extra_id, extra_price_snapshot)
                         VALUES (?, ?, ?)
                         """,
-                        (line_id, extra_id, extra["current_price"]),
+                        (line_id, extra_id, float(extra_price * quantity)),
                     )
 
             connection.execute(
@@ -330,7 +445,11 @@ def get_customer_addresses(
 def get_order_history(
     customer_id: int,
     database_path: DatabasePath = None,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> list[DatabaseRow]:
+    pagination, parameters = _pagination_clause(limit, offset)
     with connect_database(database_path) as connection:
         return connection.execute(
             """
@@ -340,15 +459,19 @@ def get_order_history(
             JOIN stores AS s ON s.store_id = o.store_id
             WHERE o.customer_id = ?
             ORDER BY o.order_date DESC, o.order_id DESC
-            """,
-            (customer_id,),
+            """ + pagination,
+            (customer_id, *parameters),
         ).fetchall()
 
 
 def get_reviewable_orders(
     customer_id: int,
     database_path: DatabasePath = None,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> list[DatabaseRow]:
+    pagination, parameters = _pagination_clause(limit, offset)
     with connect_database(database_path) as connection:
         return connection.execute(
             """
@@ -362,8 +485,8 @@ def get_reviewable_orders(
               AND d.status = 'Delivered'
               AND r.review_id IS NULL
             ORDER BY d.completed_at DESC, o.order_id DESC
-            """,
-            (customer_id,),
+            """ + pagination,
+            (customer_id, *parameters),
         ).fetchall()
 
 
@@ -405,7 +528,11 @@ def add_review(
 def get_store_orders(
     store_id: str,
     database_path: DatabasePath = None,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> list[DatabaseRow]:
+    pagination, parameters = _pagination_clause(limit, offset)
     with connect_database(database_path) as connection:
         return connection.execute(
             """
@@ -415,8 +542,8 @@ def get_store_orders(
             JOIN customers AS c ON c.customer_id = o.customer_id
             WHERE o.store_id = ? AND o.status IN ('Pending', 'Preparing', 'Ready')
             ORDER BY o.order_date, o.order_id
-            """,
-            (store_id,),
+            """ + pagination,
+            (store_id, *parameters),
         ).fetchall()
 
 
@@ -487,7 +614,11 @@ def update_product_price(
 
 def list_ready_deliveries(
     database_path: DatabasePath = None,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> list[DatabaseRow]:
+    pagination, parameters = _pagination_clause(limit, offset)
     with connect_database(database_path) as connection:
         return connection.execute(
             """
@@ -499,8 +630,9 @@ def list_ready_deliveries(
             WHERE o.status = 'Ready'
               AND d.status = 'Pending'
               AND d.courier_id IS NULL
-            ORDER BY o.order_date
-            """
+            ORDER BY o.order_date, d.delivery_id
+            """ + pagination,
+            parameters,
         ).fetchall()
 
 
@@ -534,7 +666,11 @@ def assign_delivery(
 def get_courier_deliveries(
     courier_id: int,
     database_path: DatabasePath = None,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> list[DatabaseRow]:
+    pagination, parameters = _pagination_clause(limit, offset)
     with connect_database(database_path) as connection:
         return connection.execute(
             """
@@ -545,9 +681,9 @@ def get_courier_deliveries(
             JOIN stores AS s ON s.store_id = o.store_id
             WHERE d.courier_id = ?
               AND d.status IN ('Assigned', 'Picked Up', 'Delivered')
-            ORDER BY d.assigned_at DESC
-            """,
-            (courier_id,),
+            ORDER BY d.assigned_at DESC, d.delivery_id DESC
+            """ + pagination,
+            (courier_id, *parameters),
         ).fetchall()
 
 

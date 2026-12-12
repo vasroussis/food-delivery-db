@@ -35,6 +35,75 @@ class OrderCustomizationTests(unittest.TestCase):
             database_path=self.database_path,
         )
 
+    def test_order_below_minimum_is_rejected_without_inserting_rows(self) -> None:
+        customer = services.get_customer_by_username(
+            "customer_1", self.database_path
+        )
+        address = services.get_customer_addresses(
+            customer["customer_id"], self.database_path
+        )[0]
+        tables = ("orders", "order_lines", "order_line_extras", "payments", "deliveries")
+        with connect_database(self.database_path) as connection:
+            before = {
+                table: connection.execute(
+                    f"SELECT COUNT(*) AS count FROM {table}"
+                ).fetchone()["count"]
+                for table in tables
+            }
+
+        with self.assertRaisesRegex(ValueError, "minimum.*8\\.00"):
+            services.place_order(
+                customer["customer_id"],
+                "CHAIN01_PATRA_01",
+                address["address_id"],
+                [{"product_id": 4, "quantity": 1, "extra_ids": []}],
+                "cash",
+                database_path=self.database_path,
+            )
+
+        with connect_database(self.database_path) as connection:
+            after = {
+                table: connection.execute(
+                    f"SELECT COUNT(*) AS count FROM {table}"
+                ).fetchone()["count"]
+                for table in tables
+            }
+        self.assertEqual(after, before)
+
+    def test_discounted_price_and_quantity_extras_are_snapshotted_in_total(self) -> None:
+        order_id = self._place_order(
+            "CHAIN01_PATRA_01",
+            [{"product_id": 2, "quantity": 2, "extra_ids": [1]}],
+        )
+
+        with connect_database(self.database_path) as connection:
+            line = connection.execute(
+                """
+                SELECT quantity, unit_price_snapshot
+                FROM order_lines
+                WHERE order_id = ?
+                """,
+                (order_id,),
+            ).fetchone()
+            extra = connection.execute(
+                """
+                SELECT extra_price_snapshot
+                FROM order_line_extras AS ole
+                JOIN order_lines AS ol ON ol.line_id = ole.line_id
+                WHERE ol.order_id = ?
+                """,
+                (order_id,),
+            ).fetchone()
+            total = connection.execute(
+                "SELECT total_amount FROM orders WHERE order_id = ?",
+                (order_id,),
+            ).fetchone()["total_amount"]
+
+        self.assertEqual(line["quantity"], 2)
+        self.assertAlmostEqual(line["unit_price_snapshot"], 9.98)
+        self.assertAlmostEqual(extra["extra_price_snapshot"], 2.00)
+        self.assertAlmostEqual(total, 24.96)
+
     def test_extras_apply_only_to_the_requested_quantity(self) -> None:
         inputs = iter(["3", "5", "1,3", "2", "", ""])
         prompts = []
