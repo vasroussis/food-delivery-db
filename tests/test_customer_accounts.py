@@ -105,6 +105,51 @@ class CustomerAccountTests(unittest.TestCase):
         self.assertIn("Password invalid, please enter the right password!", result)
         self.assertIn("Customer profile:", result)
 
+    def test_customer_can_retry_username_after_invalid_password(self) -> None:
+        inputs = iter(["customer_1", "customer_1", "y", "0"])
+        passwords = iter(["wrong-password", "0", "demo123"])
+        prompts = []
+        looked_up_usernames = []
+        output = io.StringIO()
+        get_customer = services.get_customer_by_username
+        authenticate_customer = services.authenticate_customer
+
+        with (
+            patch.object(
+                cli.services,
+                "get_customer_by_username",
+                side_effect=lambda username: (
+                    looked_up_usernames.append(username)
+                    or get_customer(username, self.database_path)
+                ),
+            ),
+            patch.object(
+                cli.services,
+                "authenticate_customer",
+                side_effect=lambda username, password: authenticate_customer(
+                    username, password, self.database_path
+                ),
+            ),
+            patch(
+                "builtins.input",
+                side_effect=lambda prompt="": prompts.append(prompt) or next(inputs),
+            ),
+            patch(
+                "src.cli.getpass.getpass",
+                side_effect=lambda prompt="": prompts.append(prompt) or next(passwords),
+            ),
+            contextlib.redirect_stdout(output),
+        ):
+            cli.customer_menu()
+
+        self.assertEqual(looked_up_usernames, ["customer_1", "customer_1"])
+        self.assertEqual(
+            prompts.count("Password (enter 0 to choose another username): "),
+            3,
+        )
+        self.assertIn("Password invalid, please enter the right password!", output.getvalue())
+        self.assertIn("Customer profile:", output.getvalue())
+
     def test_existing_plaintext_password_is_upgraded_on_startup(self) -> None:
         legacy_path = Path(self.temp_dir.name) / "legacy.db"
         with connect_database(legacy_path) as connection:

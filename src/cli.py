@@ -423,7 +423,11 @@ def customer_menu() -> None:
 
         print("Username exists, please enter the password!")
         while customer is None:
-            password = getpass.getpass("Password: ")
+            password = getpass.getpass(
+                "Password (enter 0 to choose another username): "
+            )
+            if password == "0":
+                break
             customer = services.authenticate_customer(username, password)
             if customer is None:
                 print("Password invalid, please enter the right password!")
