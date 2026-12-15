@@ -34,6 +34,46 @@ class ServiceQueryTests(unittest.TestCase):
             database_path=self.database_path,
         )
 
+    def test_store_analytics_separates_multiple_orders_and_reviews(self) -> None:
+        for rating in (2, 4):
+            order_id = self._place_sample_order()
+            with connect_database(self.database_path) as connection:
+                connection.execute(
+                    "UPDATE orders SET status = 'Completed' WHERE order_id = ?",
+                    (order_id,),
+                )
+                connection.execute(
+                    """
+                    UPDATE deliveries
+                    SET courier_id = 1,
+                        assigned_at = '2026-12-15 11:30:00',
+                        status = 'Delivered',
+                        picked_up_at = '2026-12-15 12:00:00',
+                        completed_at = '2026-12-15 12:30:00'
+                    WHERE order_id = ?
+                    """,
+                    (order_id,),
+                )
+                connection.commit()
+            services.add_review(
+                1,
+                order_id,
+                rating,
+                f"Benchmark review rating {rating}",
+                database_path=self.database_path,
+            )
+
+        analytics = services.get_analytics(self.database_path)
+        store = next(
+            row
+            for row in analytics["top_stores"]
+            if row["store_id"] == "CHAIN01_PATRA_01"
+        )
+        self.assertEqual(store["order_count"], 3)
+        self.assertEqual(store["review_count"], 2)
+        self.assertAlmostEqual(store["average_rating"], 3.0)
+        self.assertAlmostEqual(store["delivered_order_value"], 45.25)
+
     def test_store_menu_with_extras_uses_one_query_and_matches_catalog(self) -> None:
         real_connect_database = services.connect_database
         statements: list[str] = []

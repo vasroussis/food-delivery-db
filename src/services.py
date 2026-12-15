@@ -739,25 +739,31 @@ def get_analytics(
     with connect_database(database_path) as connection:
         top_stores = connection.execute(
             """
-            WITH delivered_value AS (
-                SELECT o.store_id, SUM(o.total_amount) AS total_delivered_order_value
+            WITH delivered_orders AS (
+                SELECT o.store_id,
+                       COUNT(*) AS order_count,
+                       SUM(o.total_amount) AS total_delivered_order_value
                 FROM orders AS o
                 JOIN deliveries AS d ON d.order_id = o.order_id
                 WHERE o.status = 'Completed' AND d.status = 'Delivered'
                 GROUP BY o.store_id
             ),
             ratings AS (
-                SELECT store_id, AVG(rating) AS average_rating
+                SELECT store_id,
+                       COUNT(*) AS review_count,
+                       AVG(rating) AS average_rating
                 FROM reviews
                 WHERE order_id IS NOT NULL
                 GROUP BY store_id
             )
             SELECT s.store_id, s.name,
+                   COALESCE(r.review_count, 0) AS review_count,
                    r.average_rating,
+                   COALESCE(v.order_count, 0) AS order_count,
                    COALESCE(v.total_delivered_order_value, 0) AS delivered_order_value
             FROM stores AS s
             LEFT JOIN ratings AS r ON r.store_id = s.store_id
-            LEFT JOIN delivered_value AS v ON v.store_id = s.store_id
+            LEFT JOIN delivered_orders AS v ON v.store_id = s.store_id
             ORDER BY
                 CASE WHEN r.average_rating IS NULL THEN 1 ELSE 0 END,
                 r.average_rating DESC,

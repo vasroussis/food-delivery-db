@@ -138,12 +138,14 @@ CREATE TABLE IF NOT EXISTS reviews (
     review_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS idx_products_store ON products(store_id);
 CREATE INDEX IF NOT EXISTS idx_orders_customer_date ON orders(customer_id, order_date DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_store_status ON orders(store_id, status);
 CREATE INDEX IF NOT EXISTS idx_order_lines_order ON order_lines(order_id);
 CREATE INDEX IF NOT EXISTS idx_order_line_extras_line ON order_line_extras(line_id);
-CREATE INDEX IF NOT EXISTS idx_deliveries_status_courier ON deliveries(status, courier_id);
+CREATE INDEX IF NOT EXISTS idx_deliveries_status_courier
+    ON deliveries(status, courier_id);
+CREATE INDEX IF NOT EXISTS idx_deliveries_courier_assigned
+    ON deliveries(courier_id, assigned_at DESC, delivery_id DESC);
 CREATE INDEX IF NOT EXISTS idx_reviews_store ON reviews(store_id);
 
 CREATE TRIGGER IF NOT EXISTS reviews_require_delivered_order_before_insert
