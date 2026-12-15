@@ -110,6 +110,161 @@ class ServiceQueryTests(unittest.TestCase):
                     ("CHAIN01_PATRA_01",),
                 )
 
+    def test_delete_review_is_limited_to_its_customer(self) -> None:
+        order_id = self._place_sample_order()
+        with connect_database(self.database_path) as connection:
+            connection.execute(
+                "UPDATE orders SET status = 'Completed' WHERE order_id = ?",
+                (order_id,),
+            )
+            connection.execute(
+                """
+                UPDATE deliveries
+                SET courier_id = 1,
+                    assigned_at = '2026-12-15 11:30:00',
+                    status = 'Delivered',
+                    picked_up_at = '2026-12-15 12:00:00',
+                    completed_at = '2026-12-15 12:30:00'
+                WHERE order_id = ?
+                """,
+                (order_id,),
+            )
+            connection.commit()
+        services.add_review(
+            1, order_id, 5, "Owned review", database_path=self.database_path
+        )
+        review_id = services.get_customer_reviews(1, self.database_path)[0]["review_id"]
+
+        with self.assertRaisesRegex(ValueError, "not found for this customer"):
+            services.delete_review(review_id, 2, self.database_path)
+        self.assertEqual(len(services.get_customer_reviews(1, self.database_path)), 1)
+
+        services.delete_review(review_id, 1, self.database_path)
+        self.assertEqual(services.get_customer_reviews(1, self.database_path), [])
+
+    def test_delete_product_cascades_unused_extras_and_rejects_ordered_product(self) -> None:
+        with connect_database(self.database_path) as connection:
+            connection.execute(
+                """
+                INSERT INTO products
+                    (product_id, store_id, category_id, name, current_price, description)
+                VALUES (900001, 'CHAIN01_PATRA_01', 1, 'Unused deletion test', 4.00, '')
+                """
+            )
+            connection.execute(
+                "INSERT INTO product_extras (product_id, extra_id) VALUES (900001, 1)"
+            )
+            connection.commit()
+
+        services.delete_product(900001, "CHAIN01_PATRA_01", self.database_path)
+        with connect_database(self.database_path) as connection:
+            self.assertIsNone(
+                connection.execute(
+                    "SELECT 1 FROM products WHERE product_id = 900001"
+                ).fetchone()
+            )
+            self.assertIsNone(
+                connection.execute(
+                    "SELECT 1 FROM product_extras WHERE product_id = 900001"
+                ).fetchone()
+            )
+
+        with self.assertRaisesRegex(ValueError, "past orders"):
+            services.delete_product(1, "CHAIN01_PATRA_01", self.database_path)
+        with connect_database(self.database_path) as connection:
+            self.assertIsNotNone(
+                connection.execute(
+                    "SELECT 1 FROM products WHERE product_id = 1"
+                ).fetchone()
+            )
+
+    def test_cancel_pending_order_cascades_order_children(self) -> None:
+        customer = services.get_customer_by_username(
+            "customer_1", self.database_path
+        )
+        address = services.get_customer_addresses(
+            customer["customer_id"], self.database_path
+        )[0]
+        order_id = services.place_order(
+            customer["customer_id"],
+            "CHAIN01_PATRA_01",
+            address["address_id"],
+            [{"product_id": 1, "quantity": 1, "extra_ids": [1]}],
+            "cash",
+            database_path=self.database_path,
+        )
+        with connect_database(self.database_path) as connection:
+            self.assertEqual(
+                connection.execute(
+                    """
+                    SELECT
+                        (SELECT COUNT(*) FROM order_lines WHERE order_id = ?) +
+                        (SELECT COUNT(*) FROM payments WHERE order_id = ?) +
+                        (SELECT COUNT(*) FROM deliveries WHERE order_id = ?)
+                    """,
+                    (order_id, order_id, order_id),
+                ).fetchone()[0],
+                3,
+            )
+            line_id = connection.execute(
+                "SELECT line_id FROM order_lines WHERE order_id = ?", (order_id,)
+            ).fetchone()[0]
+            self.assertEqual(
+                connection.execute(
+                    "SELECT COUNT(*) FROM order_line_extras WHERE line_id = ?",
+                    (line_id,),
+                ).fetchone()[0],
+                1,
+            )
+
+        services.cancel_pending_order(order_id, customer["customer_id"], self.database_path)
+        with connect_database(self.database_path) as connection:
+            for table, column in (
+                ("orders", "order_id"),
+                ("order_lines", "order_id"),
+                ("payments", "order_id"),
+                ("deliveries", "order_id"),
+            ):
+                self.assertEqual(
+                    connection.execute(
+                        f"SELECT COUNT(*) FROM {table} WHERE {column} = ?",
+                        (order_id,),
+                    ).fetchone()[0],
+                    0,
+                    table,
+                )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT COUNT(*) FROM order_line_extras WHERE line_id = ?",
+                    (line_id,),
+                ).fetchone()[0],
+                0,
+            )
+
+    def test_cancel_pending_order_rejects_preparing_and_completed_orders(self) -> None:
+        customer = services.get_customer_by_username(
+            "customer_1", self.database_path
+        )
+        preparing_order = self._place_sample_order()
+        services.update_order_status(
+            "CHAIN01_PATRA_01", preparing_order, "Preparing", self.database_path
+        )
+
+        completed_order = self._place_sample_order()
+        with connect_database(self.database_path) as connection:
+            connection.execute(
+                "UPDATE orders SET status = 'Completed' WHERE order_id = ?",
+                (completed_order,),
+            )
+            connection.commit()
+
+        for order_id in (preparing_order, completed_order):
+            with self.subTest(order_id=order_id):
+                with self.assertRaisesRegex(ValueError, "Only Pending"):
+                    services.cancel_pending_order(
+                        order_id, customer["customer_id"], self.database_path
+                    )
+
     def test_store_menu_with_extras_uses_one_query_and_matches_catalog(self) -> None:
         real_connect_database = services.connect_database
         statements: list[str] = []

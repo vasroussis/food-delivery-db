@@ -464,6 +464,37 @@ def get_order_history(
         ).fetchall()
 
 
+def cancel_pending_order(
+    order_id: int,
+    customer_id: int,
+    database_path: DatabasePath = None,
+) -> None:
+    with connect_database(database_path) as connection:
+        with connection:
+            order = connection.execute(
+                """
+                SELECT status
+                FROM orders
+                WHERE order_id = ? AND customer_id = ?
+                """,
+                (order_id, customer_id),
+            ).fetchone()
+            if order is None:
+                raise ValueError("Order not found for this customer.")
+            if order["status"] != "Pending":
+                raise ValueError("Only Pending orders can be cancelled and deleted.")
+
+            cursor = connection.execute(
+                """
+                DELETE FROM orders
+                WHERE order_id = ? AND customer_id = ? AND status = 'Pending'
+                """,
+                (order_id, customer_id),
+            )
+            if cursor.rowcount == 0:
+                raise ValueError("Pending order not found for this customer.")
+
+
 def get_reviewable_orders(
     customer_id: int,
     database_path: DatabasePath = None,
@@ -523,6 +554,39 @@ def add_review(
                 """,
                 (customer_id, order["store_id"], order_id, rating, comment),
             )
+
+
+def get_customer_reviews(
+    customer_id: int,
+    database_path: DatabasePath = None,
+) -> list[DatabaseRow]:
+    with connect_database(database_path) as connection:
+        return connection.execute(
+            """
+            SELECT r.review_id, s.name AS store_name, r.order_id,
+                   r.rating, r.comment, r.review_date
+            FROM reviews AS r
+            JOIN stores AS s ON s.store_id = r.store_id
+            WHERE r.customer_id = ?
+            ORDER BY r.review_date DESC, r.review_id DESC
+            """,
+            (customer_id,),
+        ).fetchall()
+
+
+def delete_review(
+    review_id: int,
+    customer_id: int,
+    database_path: DatabasePath = None,
+) -> None:
+    with connect_database(database_path) as connection:
+        with connection:
+            cursor = connection.execute(
+                "DELETE FROM reviews WHERE review_id = ? AND customer_id = ?",
+                (review_id, customer_id),
+            )
+            if cursor.rowcount == 0:
+                raise ValueError("Review not found for this customer.")
 
 
 def get_store_orders(
@@ -607,6 +671,41 @@ def update_product_price(
                 WHERE product_id = ? AND store_id = ?
                 """,
                 (new_price, product_id, store_id),
+            )
+            if cursor.rowcount == 0:
+                raise ValueError("Product not found for this store.")
+
+
+def delete_product(
+    product_id: int,
+    store_id: str,
+    database_path: DatabasePath = None,
+) -> None:
+    with connect_database(database_path) as connection:
+        with connection:
+            product = connection.execute(
+                """
+                SELECT 1
+                FROM products
+                WHERE product_id = ? AND store_id = ?
+                """,
+                (product_id, store_id),
+            ).fetchone()
+            if product is None:
+                raise ValueError("Product not found for this store.")
+
+            ordered = connection.execute(
+                "SELECT 1 FROM order_lines WHERE product_id = ? LIMIT 1",
+                (product_id,),
+            ).fetchone()
+            if ordered is not None:
+                raise ValueError(
+                    "Cannot delete this product because it appears in past orders."
+                )
+
+            cursor = connection.execute(
+                "DELETE FROM products WHERE product_id = ? AND store_id = ?",
+                (product_id, store_id),
             )
             if cursor.rowcount == 0:
                 raise ValueError("Product not found for this store.")

@@ -125,9 +125,12 @@ def _migrate_reviews(connection: sqlite3.Connection) -> None:
             """
             CREATE TABLE reviews_new (
                 review_id INTEGER PRIMARY KEY,
-                customer_id INTEGER NOT NULL REFERENCES customers(customer_id) ON DELETE CASCADE,
-                store_id VARCHAR(40) NOT NULL REFERENCES stores(store_id) ON DELETE CASCADE,
-                order_id INTEGER UNIQUE REFERENCES orders(order_id) ON DELETE CASCADE,
+                customer_id INTEGER NOT NULL REFERENCES customers(customer_id)
+                    ON DELETE RESTRICT ON UPDATE CASCADE,
+                store_id VARCHAR(40) NOT NULL REFERENCES stores(store_id)
+                    ON DELETE RESTRICT ON UPDATE CASCADE,
+                order_id INTEGER UNIQUE REFERENCES orders(order_id)
+                    ON DELETE CASCADE ON UPDATE CASCADE,
                 rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
                 comment TEXT NOT NULL DEFAULT '',
                 review_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP

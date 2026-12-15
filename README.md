@@ -77,13 +77,17 @@ See the [Turso Python quickstart](https://docs.turso.tech/sdk/python/quickstart)
 
 ## Demo data and workflows
 
-- 3 stores, 10 products, 6 extra ingredients, 3 customers, and 2 couriers.
-- 3 completed sample orders, with saved prices, payments, and deliveries. No ratings are
-  pre-seeded; customers rate a store after a successful delivery.
+- 14 stores, 10 categories, 87 products, and 18 extra ingredients across Patras-themed
+  cuisines; the seed also includes 20 customers, 34 addresses, and 8 couriers.
+- 80 sample orders with 220 order lines, 112 selected extras, 80 payments, and 80
+  deliveries. The dataset includes 40 reviews linked to delivered orders.
 - Customer: browse/filter stores, inspect product extras, customize extras for selected
   units in a quantity, place orders, and view history.
+- Customer: cancel and delete a `Pending` order (dependent order records are removed with it)
+  and delete only their own reviews.
 - Store: inspect incoming order lines and extras, advance `Pending` → `Preparing` → `Ready`,
-  and change current menu prices without changing historical order snapshots.
+  change current menu prices without changing historical order snapshots, and delete unused
+  products. Products referenced by historical order lines cannot be deleted.
 - Courier: view ready deliveries, self-assign, mark picked up, and mark delivered. The
   "My deliveries" list retains delivered jobs so their final status remains visible.
 - Customer: submit one review per successfully delivered order.
@@ -93,6 +97,19 @@ See the [Turso Python quickstart](https://docs.turso.tech/sdk/python/quickstart)
   field is left blank for new profiles; orders use the saved delivery address.
 - Analytics/Admin: view average customer ratings and delivered order value, submitted review
   comments, popular products and extras, and average pickup-to-delivery time per courier.
+
+## SQL and local benchmark deliverables
+
+- [`db/crud_examples.sql`](db/crud_examples.sql) demonstrates `INSERT`, `SELECT`, `UPDATE`,
+  and safe, repeatable `DELETE` operations, including trigger-calculated totals and
+  cascading cleanup. The product restriction example is described without executing a
+  statement that would abort the script.
+- [`db/queries.sql`](db/queries.sql) provides runnable examples for cuisine/status filters,
+  joins, pagination, aggregations, analytics CTEs, and courier `UNION ALL` results.
+- [`scripts/benchmark.py`](scripts/benchmark.py) benchmarks synthetic bulk data and
+  representative indexed/unindexed queries using a local SQLite database only; it never
+  connects to Turso. The generated benchmark output is available in
+  [`docs/benchmark_results.md`](docs/benchmark_results.md).
 
 Demo customer usernames are `customer_1`, `customer_2`, and `customer_3`; their demo password
 is `demo123`. Store and courier IDs are displayed in their respective menus. This is a demo

@@ -28,8 +28,10 @@ CREATE TABLE IF NOT EXISTS addresses (
     street TEXT NOT NULL,
     number TEXT NOT NULL,
     postal_code TEXT NOT NULL,
-    customer_id INTEGER UNIQUE REFERENCES customers(customer_id) ON DELETE CASCADE,
-    store_id VARCHAR(40) UNIQUE REFERENCES stores(store_id) ON DELETE CASCADE,
+    customer_id INTEGER UNIQUE REFERENCES customers(customer_id)
+        ON DELETE CASCADE ON UPDATE CASCADE, -- Address is owned by and removed with its customer.
+    store_id VARCHAR(40) UNIQUE REFERENCES stores(store_id)
+        ON DELETE CASCADE ON UPDATE CASCADE, -- Address is owned by and removed with its store.
     CHECK (
         (customer_id IS NOT NULL AND store_id IS NULL)
         OR (customer_id IS NULL AND store_id IS NOT NULL)
@@ -43,8 +45,10 @@ CREATE TABLE IF NOT EXISTS categories (
 
 CREATE TABLE IF NOT EXISTS products (
     product_id INTEGER PRIMARY KEY,
-    store_id VARCHAR(40) NOT NULL REFERENCES stores(store_id) ON DELETE CASCADE,
-    category_id INTEGER NOT NULL REFERENCES categories(category_id),
+    store_id VARCHAR(40) NOT NULL REFERENCES stores(store_id)
+        ON DELETE CASCADE ON UPDATE CASCADE, -- Store cleanup removes its catalog products.
+    category_id INTEGER NOT NULL REFERENCES categories(category_id)
+        ON DELETE RESTRICT ON UPDATE CASCADE, -- Categories in use cannot be removed.
     name TEXT NOT NULL,
     current_price REAL NOT NULL CHECK (current_price >= 0),
     discount REAL NOT NULL DEFAULT 0 CHECK (discount BETWEEN 0 AND 100),
@@ -59,15 +63,19 @@ CREATE TABLE IF NOT EXISTS extra_ingredients (
 );
 
 CREATE TABLE IF NOT EXISTS product_extras (
-    product_id INTEGER NOT NULL REFERENCES products(product_id) ON DELETE CASCADE,
-    extra_id INTEGER NOT NULL REFERENCES extra_ingredients(extra_id) ON DELETE CASCADE,
+    product_id INTEGER NOT NULL REFERENCES products(product_id)
+        ON DELETE CASCADE ON UPDATE CASCADE, -- Product customizations are dependent rows.
+    extra_id INTEGER NOT NULL REFERENCES extra_ingredients(extra_id)
+        ON DELETE CASCADE ON UPDATE CASCADE, -- Extra links are removed with their ingredient.
     PRIMARY KEY (product_id, extra_id)
 );
 
 CREATE TABLE IF NOT EXISTS orders (
     order_id INTEGER PRIMARY KEY,
-    customer_id INTEGER NOT NULL REFERENCES customers(customer_id),
-    store_id VARCHAR(40) NOT NULL REFERENCES stores(store_id),
+    customer_id INTEGER NOT NULL REFERENCES customers(customer_id)
+        ON DELETE RESTRICT ON UPDATE CASCADE, -- Preserve customer order history.
+    store_id VARCHAR(40) NOT NULL REFERENCES stores(store_id)
+        ON DELETE RESTRICT ON UPDATE CASCADE, -- Preserve store order history.
     order_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     status TEXT NOT NULL DEFAULT 'Pending'
         CHECK (status IN ('Pending', 'Preparing', 'Ready', 'Completed', 'Cancelled')),
@@ -79,22 +87,27 @@ CREATE TABLE IF NOT EXISTS orders (
 
 CREATE TABLE IF NOT EXISTS order_lines (
     line_id INTEGER PRIMARY KEY,
-    order_id INTEGER NOT NULL REFERENCES orders(order_id) ON DELETE CASCADE,
-    product_id INTEGER NOT NULL REFERENCES products(product_id),
+    order_id INTEGER NOT NULL REFERENCES orders(order_id)
+        ON DELETE CASCADE ON UPDATE CASCADE, -- Order lines are owned by an order.
+    product_id INTEGER NOT NULL REFERENCES products(product_id)
+        ON DELETE RESTRICT ON UPDATE CASCADE, -- Keep products referenced by historical lines.
     quantity INTEGER NOT NULL CHECK (quantity > 0),
     unit_price_snapshot REAL NOT NULL CHECK (unit_price_snapshot >= 0)
 );
 
 CREATE TABLE IF NOT EXISTS order_line_extras (
-    line_id INTEGER NOT NULL REFERENCES order_lines(line_id) ON DELETE CASCADE,
-    extra_id INTEGER NOT NULL REFERENCES extra_ingredients(extra_id),
+    line_id INTEGER NOT NULL REFERENCES order_lines(line_id)
+        ON DELETE CASCADE ON UPDATE CASCADE, -- Selected extras are owned by an order line.
+    extra_id INTEGER NOT NULL REFERENCES extra_ingredients(extra_id)
+        ON DELETE RESTRICT ON UPDATE CASCADE, -- Preserve extras referenced by saved line items.
     extra_price_snapshot REAL NOT NULL CHECK (extra_price_snapshot >= 0),
     PRIMARY KEY (line_id, extra_id)
 );
 
 CREATE TABLE IF NOT EXISTS payments (
     transaction_id INTEGER PRIMARY KEY,
-    order_id INTEGER NOT NULL UNIQUE REFERENCES orders(order_id) ON DELETE CASCADE,
+    order_id INTEGER NOT NULL UNIQUE REFERENCES orders(order_id)
+        ON DELETE CASCADE ON UPDATE CASCADE, -- Payment is a dependent order record.
     method TEXT NOT NULL CHECK (method IN ('cash', 'card')),
     provider TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('Pending', 'Paid', 'Failed', 'Refunded'))
@@ -109,8 +122,10 @@ CREATE TABLE IF NOT EXISTS couriers (
 
 CREATE TABLE IF NOT EXISTS deliveries (
     delivery_id INTEGER PRIMARY KEY,
-    order_id INTEGER NOT NULL UNIQUE REFERENCES orders(order_id) ON DELETE CASCADE,
-    courier_id INTEGER REFERENCES couriers(courier_id),
+    order_id INTEGER NOT NULL UNIQUE REFERENCES orders(order_id)
+        ON DELETE CASCADE ON UPDATE CASCADE, -- Delivery is a dependent order record.
+    courier_id INTEGER REFERENCES couriers(courier_id)
+        ON DELETE RESTRICT ON UPDATE CASCADE, -- Retain courier assignment history.
     delivery_cost REAL NOT NULL CHECK (delivery_cost >= 0),
     status TEXT NOT NULL DEFAULT 'Pending'
         CHECK (status IN ('Pending', 'Assigned', 'Picked Up', 'Delivered')),
@@ -130,9 +145,12 @@ CREATE TABLE IF NOT EXISTS deliveries (
 
 CREATE TABLE IF NOT EXISTS reviews (
     review_id INTEGER PRIMARY KEY,
-    customer_id INTEGER NOT NULL REFERENCES customers(customer_id) ON DELETE CASCADE,
-    store_id VARCHAR(40) NOT NULL REFERENCES stores(store_id) ON DELETE CASCADE,
-    order_id INTEGER UNIQUE REFERENCES orders(order_id) ON DELETE CASCADE,
+    customer_id INTEGER NOT NULL REFERENCES customers(customer_id)
+        ON DELETE RESTRICT ON UPDATE CASCADE, -- Keep authors of historical reviews.
+    store_id VARCHAR(40) NOT NULL REFERENCES stores(store_id)
+        ON DELETE RESTRICT ON UPDATE CASCADE, -- Keep stores referenced by reviews.
+    order_id INTEGER UNIQUE REFERENCES orders(order_id)
+        ON DELETE CASCADE ON UPDATE CASCADE, -- A review cannot outlive its linked order.
     rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
     comment TEXT NOT NULL DEFAULT '',
     review_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP

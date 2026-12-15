@@ -445,7 +445,10 @@ def customer_menu() -> None:
     while True:
         _show_page_separator()
         print("Customer menu")
-        print("1) Browse stores  2) View order history  3) Review delivered order  0) Back")
+        print(
+            "1) Browse stores  2) View order history  3) Review delivered order\n"
+            "4) Cancel pending order  5) Delete my review  0) Back"
+        )
         choice = input("\nSelect an option: ").strip()
         if choice == "0":
             return
@@ -539,8 +542,55 @@ def customer_menu() -> None:
                 print(f"Thank you. Your review for order #{order['order_id']} was submitted.")
 
             _with_errors(submit_review)
+        elif choice == "4":
+            pending_orders = [
+                order
+                for order in services.get_order_history(customer["customer_id"])
+                if order["status"] == "Pending"
+            ]
+            order = _choose_indexed_row(
+                pending_orders,
+                "Choose a pending order to cancel (blank to go back): ",
+                [
+                    ("Order ID", "order_id"), ("Store", "store_name"),
+                    ("Date", "order_date"), ("Total", "total_amount"),
+                ],
+                zero_to_cancel=True,
+            )
+            if order is not None and _confirm_yes_no(
+                f"Delete pending order #{order['order_id']} and its records? (y/N): "
+            ):
+                def cancel_order() -> None:
+                    services.cancel_pending_order(
+                        order["order_id"], customer["customer_id"]
+                    )
+                    print(f"Pending order #{order['order_id']} was deleted.")
+
+                _with_errors(cancel_order)
+        elif choice == "5":
+            reviews = services.get_customer_reviews(customer["customer_id"])
+            review = _choose_indexed_row(
+                reviews,
+                "Choose a review to delete (blank to go back): ",
+                [
+                    ("Review ID", "review_id"), ("Store", "store_name"),
+                    ("Order ID", "order_id"), ("Rating", "rating"),
+                    ("Comment", "comment"),
+                ],
+                zero_to_cancel=True,
+            )
+            if review is not None and _confirm_yes_no(
+                f"Delete review #{review['review_id']}? (y/N): "
+            ):
+                def remove_review() -> None:
+                    services.delete_review(
+                        review["review_id"], customer["customer_id"]
+                    )
+                    print(f"Review #{review['review_id']} was deleted.")
+
+                _with_errors(remove_review)
         else:
-            print("Choose 0, 1, 2, or 3.")
+            print("Choose an option from 0 to 5.")
 
 
 def store_menu() -> None:
@@ -559,7 +609,10 @@ def store_menu() -> None:
 
     while True:
         _show_page_separator()
-        print("Store: 1) Incoming orders  2) Advance order status  3) Update product price  0) Back")
+        print(
+            "Store: 1) Incoming orders  2) Advance order status\n"
+            "       3) Update product price  4) Delete unused product  0) Back"
+        )
         choice = input("> ").strip()
         if choice == "0":
             return
@@ -622,8 +675,27 @@ def store_menu() -> None:
                 print("Enter a non-negative price, or press Enter to cancel.")
                 continue
             _with_errors(lambda: services.update_product_price(store_id, product_id, new_price))
+        elif choice == "4":
+            products = services.get_store_menu(store_id)
+            product = _choose_indexed_row(
+                products,
+                "Choose a product to delete (blank to go back): ",
+                [
+                    ("Product ID", "product_id"), ("Product", "name"),
+                    ("Category", "category"), ("Price", "current_price"),
+                ],
+                zero_to_cancel=True,
+            )
+            if product is not None and _confirm_yes_no(
+                f"Delete {product['name']}? Products in past orders cannot be deleted. (y/N): "
+            ):
+                def remove_product() -> None:
+                    services.delete_product(product["product_id"], store_id)
+                    print(f"Product {product['name']} was deleted.")
+
+                _with_errors(remove_product)
         else:
-            print("Choose 0, 1, 2, or 3.")
+            print("Choose an option from 0 to 4.")
 
 
 def courier_menu() -> None:
