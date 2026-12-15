@@ -28,8 +28,8 @@ CREATE TABLE IF NOT EXISTS addresses (
     street TEXT NOT NULL,
     number TEXT NOT NULL,
     postal_code TEXT NOT NULL,
-    customer_id INTEGER REFERENCES customers(customer_id) ON DELETE CASCADE,
-    store_id VARCHAR(40) REFERENCES stores(store_id) ON DELETE CASCADE,
+    customer_id INTEGER UNIQUE REFERENCES customers(customer_id) ON DELETE CASCADE,
+    store_id VARCHAR(40) UNIQUE REFERENCES stores(store_id) ON DELETE CASCADE,
     CHECK (
         (customer_id IS NOT NULL AND store_id IS NULL)
         OR (customer_id IS NULL AND store_id IS NOT NULL)

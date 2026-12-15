@@ -33,6 +33,22 @@ MIGRATION_TABLES = (
     "reviews",
     "order_line_extras",
 )
+RESET_DROP_ORDER = (
+    "order_line_extras",
+    "reviews",
+    "payments",
+    "deliveries",
+    "order_lines",
+    "orders",
+    "product_extras",
+    "products",
+    "addresses",
+    "customers",
+    "stores",
+    "categories",
+    "extra_ingredients",
+    "couriers",
+)
 
 load_dotenv(PROJECT_ROOT / ".env")
 
@@ -244,28 +260,38 @@ def initialize_database(
         _migrate_customer_passwords(connection)
         connection.commit()
         if seed_if_empty and _database_is_empty(connection):
-            _execute_script(connection, seed_path.read_text(encoding="utf-8"))
-            _migrate_customer_passwords(connection)
-            connection.commit()
+            connection.execute("BEGIN")
+            try:
+                _execute_script(connection, seed_path.read_text(encoding="utf-8"))
+                _migrate_customer_passwords(connection)
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
 
 
 def reset_database(database_path: DatabasePath = None) -> None:
-    """Drop all application tables and restore the schema and demo seed."""
+    """Drop all application tables in dependency order and restore the demo seed."""
     with connect_database(database_path) as connection:
         connection.commit()
-        connection.execute("PRAGMA foreign_keys = OFF")
-        tables = connection.execute(
-            """
-            SELECT name
-            FROM sqlite_master
-            WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
-            """
-        ).fetchall()
-        for table in tables:
-            name = table["name"].replace('"', '""')
+        tables = {
+            row["name"]
+            for row in connection.execute(
+                """
+                SELECT name
+                FROM sqlite_master
+                WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+                """
+            ).fetchall()
+        }
+        ordered_tables = [
+            table for table in RESET_DROP_ORDER if table in tables
+        ]
+        ordered_tables.extend(sorted(tables.difference(ordered_tables)))
+        for table in ordered_tables:
+            name = table.replace('"', '""')
             connection.execute(f'DROP TABLE IF EXISTS "{name}"')
         connection.commit()
-        connection.execute("PRAGMA foreign_keys = ON")
 
     initialize_database(database_path)
 

@@ -1,12 +1,13 @@
 from contextlib import contextmanager
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
 from typing import Any
 
 from src import services
-from src.database import connect_database, initialize_database
+from src.database import connect_database, initialize_database, reset_database
 
 
 class ServiceQueryTests(unittest.TestCase):
@@ -73,6 +74,41 @@ class ServiceQueryTests(unittest.TestCase):
         self.assertEqual(store["review_count"], 2)
         self.assertAlmostEqual(store["average_rating"], 3.0)
         self.assertAlmostEqual(store["delivered_order_value"], 45.25)
+
+    def test_reset_database_drops_tables_with_foreign_keys_enabled(self) -> None:
+        reset_database(self.database_path)
+
+        with connect_database(self.database_path) as connection:
+            self.assertEqual(
+                connection.execute("SELECT COUNT(*) FROM stores").fetchone()[0],
+                14,
+            )
+            self.assertEqual(
+                connection.execute("SELECT COUNT(*) FROM orders").fetchone()[0],
+                80,
+            )
+            self.assertEqual(
+                connection.execute("PRAGMA foreign_key_check").fetchall(),
+                [],
+            )
+
+    def test_address_owner_can_have_only_one_address(self) -> None:
+        with connect_database(self.database_path) as connection:
+            with self.assertRaises(sqlite3.IntegrityError):
+                connection.execute(
+                    """
+                    INSERT INTO addresses (city, street, number, postal_code, customer_id)
+                    VALUES ('Patras', 'Duplicate Street', '1', '26221', 1)
+                    """
+                )
+            with self.assertRaises(sqlite3.IntegrityError):
+                connection.execute(
+                    """
+                    INSERT INTO addresses (city, street, number, postal_code, store_id)
+                    VALUES ('Patras', 'Duplicate Store Street', '2', '26221', ?)
+                    """,
+                    ("CHAIN01_PATRA_01",),
+                )
 
     def test_store_menu_with_extras_uses_one_query_and_matches_catalog(self) -> None:
         real_connect_database = services.connect_database
