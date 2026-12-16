@@ -35,6 +35,43 @@ class OrderCustomizationTests(unittest.TestCase):
             database_path=self.database_path,
         )
 
+    def test_payment_method_reprompts_for_invalid_or_blank_input(self) -> None:
+        answers = iter(["caash", " CARD "])
+        prompts = []
+        output = io.StringIO()
+
+        with (
+            patch(
+                "builtins.input",
+                side_effect=lambda prompt="": prompts.append(prompt) or next(answers),
+            ),
+            contextlib.redirect_stdout(output),
+        ):
+            payment_method = cli._read_payment_method()
+
+        self.assertEqual(payment_method, "card")
+        self.assertEqual(
+            prompts,
+            [
+                "Payment method (cash/card; press Enter or 0 to return to customer menu): "
+            ] * 2,
+        )
+        self.assertEqual(output.getvalue(), "")
+
+    def test_blank_or_zero_payment_method_returns_to_customer_menu(self) -> None:
+        prompt = (
+            "Payment method (cash/card; press Enter or 0 to return to customer menu): "
+        )
+        for answer in ("", "0"):
+            with self.subTest(answer=answer), patch(
+                "builtins.input",
+                side_effect=lambda _prompt="", answer=answer: answer,
+            ) as input_mock:
+                payment_method = cli._read_payment_method()
+
+            self.assertIsNone(payment_method)
+            input_mock.assert_called_once_with(prompt)
+
     def test_order_below_minimum_is_rejected_without_inserting_rows(self) -> None:
         customer = services.get_customer_by_username(
             "customer_1", self.database_path

@@ -50,6 +50,18 @@ def _read_int(prompt: str) -> int:
             print("Enter a whole number.")
 
 
+def _read_payment_method() -> str | None:
+    prompt = (
+        "Payment method (cash/card; press Enter or 0 to return to customer menu): "
+    )
+    while True:
+        payment_method = input(prompt).strip().lower()
+        if payment_method in {"cash", "card"}:
+            return payment_method
+        if payment_method in {"", "0"}:
+            return None
+
+
 def _confirm_yes_no(prompt: str, *, default: bool = False) -> bool:
     while True:
         response = input(prompt).strip().lower()
@@ -139,22 +151,14 @@ def _choose_delivery_address(addresses: list[Any]) -> Any | None:
         print("This customer has no saved delivery addresses.")
         return None
 
-    address = addresses[0]
     address_columns = [
         ("Street", "street"), ("Number", "number"),
         ("City", "city"), ("Postal code", "postal_code"),
     ]
-    if len(addresses) > 1:
-        address = _choose_indexed_row(
-            addresses,
-            "Choose a delivery address number (blank to cancel): ",
-            address_columns,
-        )
-        if address is None:
-            return None
 
     print("\nAddress verification")
     print("This saved address is linked to the selected customer.")
+    address = addresses[0]
     _show_rows([address], address_columns)
     while True:
         confirmation = input("Use this delivery address? (Y/n): ").strip().lower()
@@ -498,7 +502,10 @@ def customer_menu() -> None:
             address = _choose_delivery_address(addresses)
             if address is None:
                 continue
-            payment_method = input("Payment method (cash/card): ").strip().lower()
+            payment_method = _read_payment_method()
+            if payment_method is None:
+                print("Order cancelled. Returning to the customer menu.")
+                continue
             notes = input("Order notes (optional): ").strip()
 
             def place() -> None:

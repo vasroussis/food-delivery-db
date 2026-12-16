@@ -150,6 +150,39 @@ class CustomerAccountTests(unittest.TestCase):
         self.assertIn("Password invalid, please enter the right password!", output.getvalue())
         self.assertIn("Customer profile:", output.getvalue())
 
+    def test_delivery_verification_shows_one_address_without_a_selection_prompt(self) -> None:
+        addresses = [
+            {
+                "street": "Korinthou",
+                "number": "120",
+                "city": "Patras",
+                "postal_code": "26221",
+            },
+            {
+                "street": "Akti Dymaion",
+                "number": "11",
+                "city": "Rio",
+                "postal_code": "26504",
+            },
+        ]
+        prompts = []
+        output = io.StringIO()
+
+        with (
+            patch(
+                "builtins.input",
+                side_effect=lambda prompt="": prompts.append(prompt) or "y",
+            ),
+            contextlib.redirect_stdout(output),
+        ):
+            selected_address = cli._choose_delivery_address(addresses)
+
+        self.assertIs(selected_address, addresses[0])
+        self.assertEqual(prompts, ["Use this delivery address? (Y/n): "])
+        self.assertIn("Korinthou", output.getvalue())
+        self.assertNotIn("Akti Dymaion", output.getvalue())
+        self.assertNotIn("Choose a delivery address number", output.getvalue())
+
     def test_existing_plaintext_password_is_upgraded_on_startup(self) -> None:
         legacy_path = Path(self.temp_dir.name) / "legacy.db"
         with connect_database(legacy_path) as connection:
