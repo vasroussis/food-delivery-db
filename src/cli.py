@@ -2,7 +2,9 @@
 
 from collections.abc import Callable
 import getpass
+import shutil
 import sqlite3
+import sys
 from typing import Any
 
 import libsql
@@ -174,6 +176,12 @@ def _with_errors(action: Callable[[], None]) -> None:
 
 def _show_page_separator() -> None:
     print("\n" + "-" * 80 + "\n")
+
+
+def _advance_terminal_page() -> None:
+    if sys.stdout.isatty():
+        print("\n" * shutil.get_terminal_size().lines, end="")
+        print("\033[H", end="")
 
 
 def _read_required_text(prompt: str, instruction: str | None = None) -> str | None:
@@ -841,7 +849,9 @@ def run_cli() -> None:
         if action is None:
             print("Choose an option from 0 to 5.")
             continue
+        _advance_terminal_page()
         try:
             action()
         except (ValueError, KeyError, sqlite3.Error, libsql.Error) as error:
             print(f"Could not complete that action: {error}")
+        _advance_terminal_page()
