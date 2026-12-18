@@ -1,6 +1,7 @@
 import contextlib
 import io
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -94,6 +95,56 @@ class OrderCustomizationTests(unittest.TestCase):
                 "CHAIN01_PATRA_01",
                 address["address_id"],
                 [{"product_id": 4, "quantity": 1, "extra_ids": []}],
+                "cash",
+                database_path=self.database_path,
+            )
+
+        with connect_database(self.database_path) as connection:
+            after = {
+                table: connection.execute(
+                    f"SELECT COUNT(*) AS count FROM {table}"
+                ).fetchone()["count"]
+                for table in tables
+            }
+        self.assertEqual(after, before)
+
+    def test_place_order_rolls_back_after_partial_insert_failure(self) -> None:
+        customer = services.get_customer_by_username(
+            "customer_1", self.database_path
+        )
+        address = services.get_customer_addresses(
+            customer["customer_id"], self.database_path
+        )[0]
+        tables = (
+            "orders",
+            "order_lines",
+            "order_line_extras",
+            "payments",
+            "deliveries",
+        )
+        with connect_database(self.database_path) as connection:
+            connection.execute(
+                """
+                CREATE TRIGGER fail_payment_insert
+                BEFORE INSERT ON payments
+                BEGIN
+                    SELECT RAISE(ABORT, 'injected payment failure');
+                END
+                """
+            )
+            before = {
+                table: connection.execute(
+                    f"SELECT COUNT(*) AS count FROM {table}"
+                ).fetchone()["count"]
+                for table in tables
+            }
+
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "injected payment failure"):
+            services.place_order(
+                customer["customer_id"],
+                "CHAIN01_PATRA_01",
+                address["address_id"],
+                [{"product_id": 1, "quantity": 1, "extra_ids": [1]}],
                 "cash",
                 database_path=self.database_path,
             )

@@ -2,6 +2,7 @@ from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 from typing import Any
@@ -90,6 +91,17 @@ class ServiceQueryTests(unittest.TestCase):
             self.assertEqual(
                 connection.execute("PRAGMA foreign_key_check").fetchall(),
                 [],
+            )
+
+    def test_local_sqlite_connection_uses_wal_mode(self) -> None:
+        with connect_database(self.database_path) as connection:
+            self.assertEqual(
+                connection.execute("PRAGMA journal_mode").fetchone()[0].lower(),
+                "wal",
+            )
+            self.assertEqual(
+                connection.execute("PRAGMA foreign_keys").fetchone()[0],
+                1,
             )
 
     def test_address_owner_can_have_only_one_address(self) -> None:
@@ -379,6 +391,68 @@ class ServiceQueryTests(unittest.TestCase):
             services.get_order_history(1, self.database_path, limit=0)
         with self.assertRaisesRegex(ValueError, "offset"):
             services.list_ready_deliveries(self.database_path, offset=-1)
+
+    def test_concurrent_delivery_assignment_has_one_winner(self) -> None:
+        order_id = self._place_sample_order()
+        with connect_database(self.database_path) as connection:
+            connection.execute(
+                "UPDATE orders SET status = 'Ready' WHERE order_id = ?",
+                (order_id,),
+            )
+            delivery_id = connection.execute(
+                "SELECT delivery_id FROM deliveries WHERE order_id = ?",
+                (order_id,),
+            ).fetchone()["delivery_id"]
+            connection.commit()
+
+        barrier = threading.Barrier(2)
+        outcomes: list[tuple[int, str]] = []
+        outcomes_lock = threading.Lock()
+
+        def assign(courier_id: int) -> None:
+            try:
+                barrier.wait(timeout=5)
+                services.assign_delivery(
+                    delivery_id, courier_id, self.database_path
+                )
+                outcome = "success"
+            except ValueError:
+                outcome = "unavailable"
+            except Exception as error:
+                outcome = f"unexpected error: {error!r}"
+            with outcomes_lock:
+                outcomes.append((courier_id, outcome))
+
+        threads = [
+            threading.Thread(target=assign, args=(courier_id,))
+            for courier_id in (1, 2)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=15)
+
+        self.assertTrue(all(not thread.is_alive() for thread in threads))
+        self.assertEqual(len(outcomes), 2)
+        self.assertEqual(
+            sorted(outcome for _, outcome in outcomes),
+            ["success", "unavailable"],
+            outcomes,
+        )
+        winning_courier_id = next(
+            courier_id for courier_id, outcome in outcomes if outcome == "success"
+        )
+        with connect_database(self.database_path) as connection:
+            delivery = connection.execute(
+                """
+                SELECT courier_id, status
+                FROM deliveries
+                WHERE delivery_id = ?
+                """,
+                (delivery_id,),
+            ).fetchone()
+        self.assertEqual(delivery["courier_id"], winning_courier_id)
+        self.assertEqual(delivery["status"], "Assigned")
 
 
 if __name__ == "__main__":

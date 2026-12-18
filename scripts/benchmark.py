@@ -61,8 +61,24 @@ def connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
     connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA journal_mode = WAL")
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
+
+
+def active_pragmas(connection: sqlite3.Connection) -> dict[str, str]:
+    synchronous_names = {
+        0: "OFF",
+        1: "NORMAL",
+        2: "FULL",
+        3: "EXTRA",
+    }
+    synchronous = connection.execute("PRAGMA synchronous").fetchone()[0]
+    return {
+        "foreign_keys": str(connection.execute("PRAGMA foreign_keys").fetchone()[0]),
+        "journal_mode": str(connection.execute("PRAGMA journal_mode").fetchone()[0]),
+        "synchronous": f"{synchronous} ({synchronous_names.get(synchronous, 'UNKNOWN')})",
+    }
 
 
 def reset_database(path: Path) -> sqlite3.Connection:
@@ -713,6 +729,7 @@ def markdown_table(headers: list[str], rows: list[list[str]]) -> str:
 def print_and_collect_report(
     counts: dict[str, int],
     db_path: Path,
+    pragmas: dict[str, str],
     seed_elapsed: float,
     live: dict[str, float],
     comparisons: list[dict],
@@ -723,6 +740,10 @@ def print_and_collect_report(
     count_rows.append(["DB file size", f"{db_path.stat().st_size / (1024 * 1024):.2f} MB"])
     count_rows.append(["Total seed time", f"{seed_elapsed:.3f} s"])
     print(markdown_table(["Table", "Rows"], count_rows))
+
+    print("\nActive SQLite PRAGMAs")
+    pragma_rows = [[name, value] for name, value in pragmas.items()]
+    print(markdown_table(["PRAGMA", "Active value"], pragma_rows))
 
     print("\nLive transactional write benchmark")
     print(markdown_table(
@@ -737,14 +758,14 @@ def print_and_collect_report(
     print("\nIndex comparison")
     index_rows = []
     for item in comparisons:
-        without = item["without_mean"]
-        with_ms = item["with_mean"]
+        without = round(item["without_median"], 3)
+        with_ms = round(item["with_median"], 3)
         speedup = without / with_ms if with_ms else 0
         reduction = (without - with_ms) / without * 100 if without else 0
         index_rows.append([
             item["name"],
-            f"{item['without_median']:.3f}",
-            f"{item['with_median']:.3f}",
+            f"{without:.3f}",
+            f"{with_ms:.3f}",
             f"{speedup:.2f}x",
             f"{reduction:.1f}%",
             item["plan_change"],
@@ -770,6 +791,10 @@ def print_and_collect_report(
         "## Dataset summary",
         "",
         markdown_table(["Table", "Rows"], count_rows),
+        "",
+        "## Active SQLite PRAGMAs",
+        "",
+        markdown_table(["PRAGMA", "Active value"], pragma_rows),
         "",
         "## Live transactional write benchmark",
         "",
@@ -859,6 +884,7 @@ def main() -> int:
 
     verify_database(connection)
 
+    pragmas = active_pragmas(connection)
     comparisons = []
     plans = {}
     for query in queries:
@@ -868,14 +894,14 @@ def main() -> int:
         comparisons.append({
             "name": name,
             "without_median": statistics.median(before),
-            "without_mean": statistics.mean(before),
             "with_median": statistics.median(after),
-            "with_mean": statistics.mean(after),
             "plan_change": plan_change(before_plans[name], after_plans[name]),
         })
         plans[name] = {"before": before_plans[name], "after": after_plans[name]}
 
-    report = print_and_collect_report(counts, db_path, seed_elapsed, live, comparisons, plans)
+    report = print_and_collect_report(
+        counts, db_path, pragmas, seed_elapsed, live, comparisons, plans
+    )
     if args.save_report:
         report_path = args.save_report if args.save_report.is_absolute() else (PROJECT_ROOT / args.save_report)
         report_path.parent.mkdir(parents=True, exist_ok=True)
