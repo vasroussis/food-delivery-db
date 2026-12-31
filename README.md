@@ -68,6 +68,13 @@ from the other computer.
    database is empty. It does not reset or overwrite existing records. Changes from
    either computer are committed to the shared database as actions are performed.
 
+### Run locally without Turso
+
+   ```powershell
+   python -m src.database init --local
+   python main.py --local
+   ```
+
 `python -m src.database reset` and **5) Reset demo database** in the CLI erase and
 re-seed the shared database. Use either only when both teammates intend to discard
 all shared changes.

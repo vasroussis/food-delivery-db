@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 import getpass
+from pathlib import Path
 import shutil
 import sqlite3
 import sys
@@ -10,6 +11,11 @@ from typing import Any
 import libsql
 
 from . import services
+from .database import DatabasePath
+
+
+def _database_options(database_path: DatabasePath) -> dict[str, str | Path]:
+    return {} if database_path is None else {"database_path": database_path}
 
 
 def _show_rows(rows: list[Any], columns: list[tuple[str, str]]) -> None:
@@ -201,7 +207,7 @@ def _read_required_text(prompt: str, instruction: str | None = None) -> str | No
         print("This field is required. Enter 0 to return to username.")
 
 
-def _register_customer() -> Any | None:
+def _register_customer(database_path: DatabasePath = None) -> Any | None:
     print("\nCreate a customer profile")
     first_name = _read_required_text("First name")
     if first_name is None:
@@ -219,7 +225,9 @@ def _register_customer() -> Any | None:
         if len(username) < 5:
             print("Username is too short. Please enter at least 5 characters.")
             continue
-        if services.get_customer_by_username(username) is None:
+        if services.get_customer_by_username(
+            username, **_database_options(database_path)
+        ) is None:
             break
         print(
             "This username is already used by another customer. "
@@ -280,6 +288,7 @@ def _register_customer() -> Any | None:
             phone=phone,
             plus_code="",
             address=address,
+            **_database_options(database_path),
         )
     except (ValueError, sqlite3.Error, libsql.Error) as error:
         print(f"Could not create profile: {error}")
@@ -289,7 +298,9 @@ def _register_customer() -> Any | None:
     return customer
 
 
-def _collect_order_items() -> list[dict[str, Any]]:
+def _collect_order_items(
+    database_path: DatabasePath = None,
+) -> list[dict[str, Any]]:
     items = []
     while True:
         raw_product_id = input("Product ID (press Enter or 0 to finish): ").strip()
@@ -307,7 +318,9 @@ def _collect_order_items() -> list[dict[str, Any]]:
                 break
             print("Quantity must be a positive whole number.")
 
-        available_extras = services.get_product_extras(product_id)
+        available_extras = services.get_product_extras(
+            product_id, **_database_options(database_path)
+        )
         customized_items = []
         remaining_quantity = quantity
         if available_extras:
@@ -409,7 +422,7 @@ def _collect_order_items() -> list[dict[str, Any]]:
     return items
 
 
-def customer_menu() -> None:
+def customer_menu(database_path: DatabasePath = None) -> None:
     customer = None
     while customer is None:
         username = input(
@@ -420,13 +433,15 @@ def customer_menu() -> None:
         if len(username) < 5:
             print("Username is too short. Please enter at least 5 characters.")
             continue
-        existing_customer = services.get_customer_by_username(username)
+        existing_customer = services.get_customer_by_username(
+            username, **_database_options(database_path)
+        )
         if existing_customer is None:
             choice = input(
                 "No username found. Try again or sign up? (1/2): "
             ).strip()
             if choice == "2":
-                customer = _register_customer()
+                customer = _register_customer(database_path)
                 if customer is None:
                     print()
             elif choice != "1":
@@ -440,7 +455,9 @@ def customer_menu() -> None:
             )
             if password == "0":
                 break
-            customer = services.authenticate_customer(username, password)
+            customer = services.authenticate_customer(
+                username, password, **_database_options(database_path)
+            )
             if customer is None:
                 print("Password invalid, please enter the right password!")
 
@@ -465,11 +482,15 @@ def customer_menu() -> None:
         if choice == "0":
             return
         if choice == "1":
-            available_stores = services.list_stores()
+            available_stores = services.list_stores(
+                **_database_options(database_path)
+            )
             cuisines = sorted({store["cuisine_category"] for store in available_stores})
             print(f"Available cuisines: {', '.join(cuisines) if cuisines else 'None'}")
             cuisine = input("Cuisine filter (blank for all): ").strip() or None
-            stores = services.list_stores(cuisine)
+            stores = services.list_stores(
+                cuisine, **_database_options(database_path)
+            )
             store_numbers = {
                 store["store_id"]: number
                 for number, store in enumerate(available_stores, start=1)
@@ -481,7 +502,9 @@ def customer_menu() -> None:
             if store is None:
                 continue
             store_id = store["store_id"]
-            menu = services.get_store_menu_with_extras(store_id)
+            menu = services.get_store_menu_with_extras(
+                store_id, **_database_options(database_path)
+            )
             _show_rows(menu, [
                 ("Product ID", "product_id"), ("Product", "name"),
                 ("Category", "category"), ("Price", "current_price"),
@@ -497,8 +520,10 @@ def customer_menu() -> None:
             if not _confirm_yes_no("Place an order at this store? (y/N): "):
                 _show_page_separator()
                 continue
-            items = _collect_order_items()
-            addresses = services.get_customer_addresses(customer["customer_id"])
+            items = _collect_order_items(database_path)
+            addresses = services.get_customer_addresses(
+                customer["customer_id"], **_database_options(database_path)
+            )
             address = _choose_delivery_address(addresses)
             if address is None:
                 continue
@@ -516,19 +541,24 @@ def customer_menu() -> None:
                     items,
                     payment_method,
                     notes=notes,
+                    **_database_options(database_path),
                 )
                 print(f"Order #{order_id} placed. It is now Pending.")
 
             _with_errors(place)
         elif choice == "2":
-            history = services.get_order_history(customer["customer_id"])
+            history = services.get_order_history(
+                customer["customer_id"], **_database_options(database_path)
+            )
             _show_rows(history, [
                 ("Order ID", "order_id"), ("Store", "store_name"),
                 ("Date", "order_date"), ("Status", "status"),
                 ("Total", "total_amount"), ("Delivery address", "delivery_address_snapshot"),
             ])
         elif choice == "3":
-            orders = services.get_reviewable_orders(customer["customer_id"])
+            orders = services.get_reviewable_orders(
+                customer["customer_id"], **_database_options(database_path)
+            )
             order = _choose_indexed_row(
                 orders,
                 "Choose a delivered order to review (0 or blank to go back): ",
@@ -552,7 +582,8 @@ def customer_menu() -> None:
 
             def submit_review() -> None:
                 services.add_review(
-                    customer["customer_id"], order["order_id"], rating, comment
+                    customer["customer_id"], order["order_id"], rating, comment,
+                    **_database_options(database_path),
                 )
                 print(f"Thank you. Your review for order #{order['order_id']} was submitted.")
 
@@ -560,7 +591,9 @@ def customer_menu() -> None:
         elif choice == "4":
             pending_orders = [
                 order
-                for order in services.get_order_history(customer["customer_id"])
+                for order in services.get_order_history(
+                    customer["customer_id"], **_database_options(database_path)
+                )
                 if order["status"] == "Pending"
             ]
             order = _choose_indexed_row(
@@ -577,13 +610,16 @@ def customer_menu() -> None:
             ):
                 def cancel_order() -> None:
                     services.cancel_pending_order(
-                        order["order_id"], customer["customer_id"]
+                        order["order_id"], customer["customer_id"],
+                        **_database_options(database_path),
                     )
                     print(f"Pending order #{order['order_id']} was deleted.")
 
                 _with_errors(cancel_order)
         elif choice == "5":
-            reviews = services.get_customer_reviews(customer["customer_id"])
+            reviews = services.get_customer_reviews(
+                customer["customer_id"], **_database_options(database_path)
+            )
             review = _choose_indexed_row(
                 reviews,
                 "Choose a review to delete (blank to go back): ",
@@ -599,7 +635,8 @@ def customer_menu() -> None:
             ):
                 def remove_review() -> None:
                     services.delete_review(
-                        review["review_id"], customer["customer_id"]
+                        review["review_id"], customer["customer_id"],
+                        **_database_options(database_path),
                     )
                     print(f"Review #{review['review_id']} was deleted.")
 
@@ -608,8 +645,8 @@ def customer_menu() -> None:
             print("Choose an option from 0 to 5.")
 
 
-def store_menu() -> None:
-    stores = services.list_stores()
+def store_menu(database_path: DatabasePath = None) -> None:
+    stores = services.list_stores(**_database_options(database_path))
     store = _choose_indexed_row(
         stores,
         "Choose a store number (blank to go back): ",
@@ -632,7 +669,9 @@ def store_menu() -> None:
         if choice == "0":
             return
         if choice == "1":
-            orders = services.get_store_orders(store_id)
+            orders = services.get_store_orders(
+                store_id, **_database_options(database_path)
+            )
             _show_rows(orders, [
                 ("Order ID", "order_id"), ("Customer", "customer_name"),
                 ("Date", "order_date"), ("Status", "status"), ("Total", "total_amount"),
@@ -640,12 +679,16 @@ def store_menu() -> None:
             ])
             for order in orders:
                 print(f"Items in order #{order['order_id']}:")
-                _show_rows(services.get_order_items(order["order_id"]), [
+                _show_rows(services.get_order_items(
+                    order["order_id"], **_database_options(database_path)
+                ), [
                     ("Product", "product_name"), ("Qty", "quantity"),
                     ("Unit price", "unit_price_snapshot"), ("Extras", "extras"),
                 ])
         elif choice == "2":
-            orders = services.get_store_orders(store_id)
+            orders = services.get_store_orders(
+                store_id, **_database_options(database_path)
+            )
             order = _choose_row(orders, "Order ID: ", "order_id", [
                 ("Order ID", "order_id"), ("Customer", "customer_name"),
                 ("Status", "status"),
@@ -660,10 +703,15 @@ def store_menu() -> None:
             confirmation = input("Apply this status? (Y/n): ").strip().lower()
             if confirmation in {"", "y", "yes"}:
                 _with_errors(
-                    lambda: services.update_order_status(store_id, order["order_id"], next_status)
+                    lambda: services.update_order_status(
+                        store_id, order["order_id"], next_status,
+                        **_database_options(database_path),
+                    )
                 )
         elif choice == "3":
-            menu = services.get_store_menu(store_id)
+            menu = services.get_store_menu(
+                store_id, **_database_options(database_path)
+            )
             _show_rows(menu, [("Product ID", "product_id"), ("Product", "name"), ("Price", "current_price")])
             raw_product_id = input("Product ID (press Enter or 0 to cancel): ").strip()
             if not raw_product_id or raw_product_id == "0":
@@ -689,9 +737,16 @@ def store_menu() -> None:
             except ValueError:
                 print("Enter a non-negative price, or press Enter to cancel.")
                 continue
-            _with_errors(lambda: services.update_product_price(store_id, product_id, new_price))
+            _with_errors(
+                lambda: services.update_product_price(
+                    store_id, product_id, new_price,
+                    **_database_options(database_path),
+                )
+            )
         elif choice == "4":
-            products = services.get_store_menu(store_id)
+            products = services.get_store_menu(
+                store_id, **_database_options(database_path)
+            )
             product = _choose_indexed_row(
                 products,
                 "Choose a product to delete (blank to go back): ",
@@ -705,7 +760,10 @@ def store_menu() -> None:
                 f"Delete {product['name']}? Products in past orders cannot be deleted. (y/N): "
             ):
                 def remove_product() -> None:
-                    services.delete_product(product["product_id"], store_id)
+                    services.delete_product(
+                        product["product_id"], store_id,
+                        **_database_options(database_path),
+                    )
                     print(f"Product {product['name']} was deleted.")
 
                 _with_errors(remove_product)
@@ -713,8 +771,8 @@ def store_menu() -> None:
             print("Choose an option from 0 to 4.")
 
 
-def courier_menu() -> None:
-    couriers = services.list_couriers()
+def courier_menu(database_path: DatabasePath = None) -> None:
+    couriers = services.list_couriers(**_database_options(database_path))
     courier = _choose_row(
         couriers,
         "Enter courier ID (blank to go back): ",
@@ -737,18 +795,24 @@ def courier_menu() -> None:
         if choice == "0":
             return
         if choice == "1":
-            _show_rows(services.list_ready_deliveries(), [
+            _show_rows(services.list_ready_deliveries(
+                **_database_options(database_path)
+            ), [
                 ("Delivery ID", "delivery_id"), ("Order ID", "order_id"),
                 ("Store", "store_name"), ("Address", "delivery_address_snapshot"),
             ])
         elif choice == "2":
-            _show_rows(services.get_courier_deliveries(courier_id), [
+            _show_rows(services.get_courier_deliveries(
+                courier_id, **_database_options(database_path)
+            ), [
                 ("Delivery ID", "delivery_id"), ("Order ID", "order_id"),
                 ("Status", "status"), ("Store", "store_name"),
                 ("Address", "delivery_address_snapshot"),
             ])
         elif choice == "3":
-            deliveries = services.list_ready_deliveries()
+            deliveries = services.list_ready_deliveries(
+                **_database_options(database_path)
+            )
             delivery = _choose_indexed_row(
                 deliveries,
                 "Choose a delivery number to assign (blank to cancel): ",
@@ -759,7 +823,10 @@ def courier_menu() -> None:
             )
             if delivery is not None:
                 def assign() -> None:
-                    services.assign_delivery(delivery["delivery_id"], courier_id)
+                    services.assign_delivery(
+                        delivery["delivery_id"], courier_id,
+                        **_database_options(database_path),
+                    )
                     print(f"Success: Delivery #{delivery['delivery_id']} assigned to you.")
 
                 _with_errors(assign)
@@ -768,7 +835,9 @@ def courier_menu() -> None:
             current_status = "Assigned" if choice == "4" else "Picked Up"
             eligible_deliveries = [
                 delivery
-                for delivery in services.get_courier_deliveries(courier_id)
+                for delivery in services.get_courier_deliveries(
+                    courier_id, **_database_options(database_path)
+                )
                 if delivery["status"] == current_status
             ]
             delivery = _choose_indexed_row(
@@ -784,7 +853,10 @@ def courier_menu() -> None:
             delivery_id = delivery["delivery_id"]
 
             def update_status() -> None:
-                services.update_delivery_status(delivery_id, courier_id, new_status)
+                services.update_delivery_status(
+                    delivery_id, courier_id, new_status,
+                    **_database_options(database_path),
+                )
                 if new_status == "Delivered":
                     print(
                         f"Success: Delivery #{delivery_id} delivered; its order is now Completed."
@@ -797,8 +869,8 @@ def courier_menu() -> None:
             print("Choose an option from 0 to 5.")
 
 
-def analytics_menu() -> None:
-    analytics = services.get_analytics()
+def analytics_menu(database_path: DatabasePath = None) -> None:
+    analytics = services.get_analytics(**_database_options(database_path))
     print("\nStore ratings and delivered order value (gross; includes service and delivery fees)")
     _show_rows(analytics["top_stores"], [
         ("Store", "name"), ("Avg rating", "average_rating"),
@@ -821,7 +893,7 @@ def analytics_menu() -> None:
     ])
 
 
-def reset_demo_database() -> None:
+def reset_demo_database(database_path: DatabasePath = None) -> None:
     from .database import reset_database
 
     print("\nReset the demo database to the original seeded data?")
@@ -830,11 +902,11 @@ def reset_demo_database() -> None:
     if confirmation not in {"y", "yes"}:
         print("Database reset cancelled.")
         return
-    reset_database()
+    reset_database(database_path)
     print("Success: Demo database restored to the original seed data.")
 
 
-def run_cli() -> None:
+def run_cli(database_path: DatabasePath = None) -> None:
     while True:
         _show_page_separator()
         print("University Food Ordering Demo")
@@ -845,13 +917,22 @@ def run_cli() -> None:
         if choice == "0":
             print("Goodbye.")
             return
-        actions: dict[str, Callable[[], None]] = {
-            "1": customer_menu,
-            "2": store_menu,
-            "3": courier_menu,
-            "4": analytics_menu,
-            "5": reset_demo_database,
-        }
+        if database_path is None:
+            actions: dict[str, Callable[[], None]] = {
+                "1": customer_menu,
+                "2": store_menu,
+                "3": courier_menu,
+                "4": analytics_menu,
+                "5": reset_demo_database,
+            }
+        else:
+            actions = {
+                "1": lambda: customer_menu(database_path),
+                "2": lambda: store_menu(database_path),
+                "3": lambda: courier_menu(database_path),
+                "4": lambda: analytics_menu(database_path),
+                "5": lambda: reset_demo_database(database_path),
+            }
         action = actions.get(choice)
         if action is None:
             print("Choose an option from 0 to 5.")

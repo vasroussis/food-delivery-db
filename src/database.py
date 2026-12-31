@@ -375,7 +375,19 @@ def migrate_local_database(source_path: str | Path = DEFAULT_DATABASE_PATH) -> N
 def main() -> None:
     parser = argparse.ArgumentParser(description="Manage the shared Turso database.")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("init", help="create schema and seed an empty database")
+    init_parser = commands.add_parser(
+        "init", help="create schema and seed an empty database"
+    )
+    init_parser.add_argument(
+        "--local",
+        action="store_true",
+        help="initialize a local SQLite database instead of Turso",
+    )
+    init_parser.add_argument(
+        "--db-path",
+        type=Path,
+        help="local SQLite database path (requires --local; default: local-demo.db)",
+    )
     commands.add_parser("reset", help="drop all shared data and restore demo data")
     migrate_parser = commands.add_parser(
         "migrate", help="import a local SQLite database into an empty cloud database"
@@ -386,7 +398,12 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "init":
-        initialize_database()
+        if args.db_path is not None and not args.local:
+            parser.error("--db-path can only be used with init --local")
+        database_path = None
+        if args.local:
+            database_path = args.db_path or Path("local-demo.db")
+        initialize_database(database_path)
     elif args.command == "reset":
         reset_database()
     else:
