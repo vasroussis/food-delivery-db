@@ -148,6 +148,62 @@ class CliNavigationTests(unittest.TestCase):
         self.assertNotIn("76001", order_output.getvalue())
         self.assertNotIn("88002", order_output.getvalue())
 
+        courier_rows = [{
+            "courier_id": 70001,
+            "first_name": "Iris",
+            "last_name": "Kouris",
+        }]
+        ready_delivery = {
+            "delivery_id": 89001,
+            "order_id": 88002,
+            "store_name": "Sakura Express",
+            "delivery_address_snapshot": "Korinthou 120, Patras, 26221",
+        }
+        assigned_delivery = {**ready_delivery, "status": "Assigned"}
+        picked_up_delivery = {**ready_delivery, "status": "Picked Up"}
+        courier_inputs = iter(["1", "1", "2", "3", "1", "4", "1", "5", "1", "0"])
+        courier_prompts = []
+        courier_output = io.StringIO()
+
+        def fake_courier_input(prompt: str = "") -> str:
+            courier_prompts.append(prompt)
+            return next(courier_inputs)
+
+        with (
+            patch.object(cli.services, "list_couriers", return_value=courier_rows),
+            patch.object(
+                cli.services,
+                "list_ready_deliveries",
+                return_value=[ready_delivery],
+            ),
+            patch.object(
+                cli.services,
+                "get_courier_deliveries",
+                side_effect=[
+                    [assigned_delivery],
+                    [assigned_delivery],
+                    [picked_up_delivery],
+                ],
+            ),
+            patch.object(cli.services, "assign_delivery") as assign_delivery,
+            patch.object(cli.services, "update_delivery_status") as update_status,
+            patch("builtins.input", side_effect=fake_courier_input),
+            contextlib.redirect_stdout(courier_output),
+        ):
+            cli.courier_menu()
+
+        assign_delivery.assert_called_once_with(89001, 70001)
+        self.assertEqual(update_status.call_count, 2)
+        update_status.assert_any_call(89001, 70001, "Picked Up")
+        update_status.assert_any_call(89001, 70001, "Delivered")
+        self.assertIn("Choose a courier number (blank to go back): ", courier_prompts)
+        self.assertNotIn("Courier ID", courier_output.getvalue())
+        self.assertNotIn("Delivery ID", courier_output.getvalue())
+        self.assertNotIn("Order ID", courier_output.getvalue())
+        self.assertNotIn("70001", courier_output.getvalue())
+        self.assertNotIn("89001", courier_output.getvalue())
+        self.assertNotIn("88002", courier_output.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

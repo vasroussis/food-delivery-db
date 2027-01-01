@@ -131,7 +131,8 @@ python -m unittest discover -s tests -v
   [`docs/benchmark_results.md`](docs/benchmark_results.md).
 
 Seeded customer usernames are `customer_1`, `customer_2`, and `customer_3`; their sample
-password is `demo123`. Store and courier IDs are displayed in their respective menus.
+password is `demo123`. Store, product, courier, and delivery selections use displayed
+list numbers, which the CLI maps internally to database IDs.
 These seeded credentials are for evaluation only, not production authentication. Customer
 passwords are stored as salted PBKDF2 hashes. On startup, existing customer records without
 usernames are assigned `customer_<customer_id>`, and legacy plaintext passwords are upgraded

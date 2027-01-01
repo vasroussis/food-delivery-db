@@ -92,39 +92,6 @@ def _confirm_yes_no(prompt: str, *, default: bool = False) -> bool:
         print("Please answer y or n.")
 
 
-def _choose_row(
-    rows: list[Any],
-    prompt: str,
-    key: str,
-    columns: list[tuple[str, str]] | None = None,
-    blank_to_cancel: bool = False,
-) -> Any | None:
-    if not rows:
-        print("No records found.")
-        return None
-    _show_rows(rows, columns or [(str(key).replace("_", " ").title(), key)])
-    if blank_to_cancel:
-        while True:
-            raw_selection = input(prompt).strip()
-            if not raw_selection:
-                return None
-            try:
-                selected = int(raw_selection)
-                break
-            except ValueError:
-                print("Enter a whole number or leave blank to go back.")
-    else:
-        selected = _read_int(prompt)
-    row = next((row for row in rows if row[key] == selected), None)
-    if row is None:
-        label = " ".join(
-            part.upper() if part == "id" else part.title()
-            for part in key.split("_")
-        )
-        print(f"{label} {selected} was not found in the listed records.")
-    return row
-
-
 def _choose_indexed_row(
     rows: list[Any],
     prompt: str,
@@ -824,16 +791,14 @@ def store_menu(database_path: DatabasePath = None) -> None:
 
 def courier_menu(database_path: DatabasePath = None) -> None:
     couriers = services.list_couriers(**_database_options(database_path))
-    courier = _choose_row(
+    courier = _choose_indexed_row(
         couriers,
-        "Enter courier ID (blank to go back): ",
-        "courier_id",
+        "Choose a courier number (blank to go back): ",
         [
-            ("Courier ID", "courier_id"),
             ("First name", "first_name"),
             ("Last name", "last_name"),
         ],
-        blank_to_cancel=True,
+        choice_label="#",
     )
     if courier is None:
         return
@@ -846,18 +811,27 @@ def courier_menu(database_path: DatabasePath = None) -> None:
         if choice == "0":
             return
         if choice == "1":
-            _show_rows(services.list_ready_deliveries(
+            deliveries = services.list_ready_deliveries(
                 **_database_options(database_path)
-            ), [
-                ("Delivery ID", "delivery_id"), ("Order ID", "order_id"),
-                ("Store", "store_name"), ("Address", "delivery_address_snapshot"),
+            )
+            numbered_deliveries = [
+                {"number": number, **dict(delivery)}
+                for number, delivery in enumerate(deliveries, start=1)
+            ]
+            _show_rows(numbered_deliveries, [
+                ("#", "number"), ("Store", "store_name"),
+                ("Address", "delivery_address_snapshot"),
             ])
         elif choice == "2":
-            _show_rows(services.get_courier_deliveries(
+            deliveries = services.get_courier_deliveries(
                 courier_id, **_database_options(database_path)
-            ), [
-                ("Delivery ID", "delivery_id"), ("Order ID", "order_id"),
-                ("Status", "status"), ("Store", "store_name"),
+            )
+            numbered_deliveries = [
+                {"number": number, **dict(delivery)}
+                for number, delivery in enumerate(deliveries, start=1)
+            ]
+            _show_rows(numbered_deliveries, [
+                ("#", "number"), ("Status", "status"), ("Store", "store_name"),
                 ("Address", "delivery_address_snapshot"),
             ])
         elif choice == "3":
@@ -868,9 +842,9 @@ def courier_menu(database_path: DatabasePath = None) -> None:
                 deliveries,
                 "Choose a delivery number to assign (blank to cancel): ",
                 [
-                    ("Delivery ID", "delivery_id"), ("Order ID", "order_id"),
                     ("Store", "store_name"), ("Address", "delivery_address_snapshot"),
                 ],
+                choice_label="#",
             )
             if delivery is not None:
                 def assign() -> None:
@@ -878,7 +852,7 @@ def courier_menu(database_path: DatabasePath = None) -> None:
                         delivery["delivery_id"], courier_id,
                         **_database_options(database_path),
                     )
-                    print(f"Success: Delivery #{delivery['delivery_id']} assigned to you.")
+                    print("Success: Delivery assigned to you.")
 
                 _with_errors(assign)
         elif choice in {"4", "5"}:
@@ -893,11 +867,12 @@ def courier_menu(database_path: DatabasePath = None) -> None:
             ]
             delivery = _choose_indexed_row(
                 eligible_deliveries,
-                f"Choose a delivery to mark {new_status.lower()} (blank to cancel): ",
+                f"Choose a delivery number to mark {new_status.lower()} "
+                "(blank to cancel): ",
                 [
-                    ("Delivery ID", "delivery_id"), ("Order ID", "order_id"),
                     ("Store", "store_name"), ("Address", "delivery_address_snapshot"),
                 ],
+                choice_label="#",
             )
             if delivery is None:
                 continue
@@ -909,11 +884,9 @@ def courier_menu(database_path: DatabasePath = None) -> None:
                     **_database_options(database_path),
                 )
                 if new_status == "Delivered":
-                    print(
-                        f"Success: Delivery #{delivery_id} delivered; its order is now Completed."
-                    )
+                    print("Success: Delivery marked as delivered; its order is now Completed.")
                 else:
-                    print(f"Success: Delivery #{delivery_id} marked as picked up.")
+                    print("Success: Delivery marked as picked up.")
 
             _with_errors(update_status)
         else:

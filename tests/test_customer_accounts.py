@@ -372,25 +372,26 @@ class CustomerAccountTests(unittest.TestCase):
 
 
 class CourierMenuTests(unittest.TestCase):
-    def test_unknown_order_id_reports_that_it_was_not_found(self) -> None:
+    def test_courier_number_maps_to_internal_id_for_my_deliveries(self) -> None:
+        couriers = [
+            {"courier_id": 701, "first_name": "Petros", "last_name": "Ioannou"},
+            {"courier_id": 902, "first_name": "Maria", "last_name": "Georgiou"},
+        ]
+        inputs = iter(["2", "2", "0"])
         output = io.StringIO()
         with (
-            patch("builtins.input", return_value="22"),
+            patch.object(cli.services, "list_couriers", return_value=couriers),
+            patch.object(cli.services, "get_courier_deliveries", return_value=[]) as deliveries,
+            patch("builtins.input", side_effect=lambda _prompt="": next(inputs)),
             contextlib.redirect_stdout(output),
         ):
-            selected = cli._choose_row(
-                [{"order_id": 11}],
-                "Order ID: ",
-                "order_id",
-            )
+            cli.courier_menu()
 
-        self.assertIsNone(selected)
-        self.assertIn(
-            "Order ID 22 was not found in the listed records.",
-            output.getvalue(),
-        )
+        deliveries.assert_called_once_with(902)
+        self.assertNotIn("Courier ID", output.getvalue())
+        self.assertNotIn("902", output.getvalue())
 
-    def test_blank_courier_id_returns_without_number_error(self) -> None:
+    def test_blank_courier_number_returns_without_number_error(self) -> None:
         prompts = []
         output = io.StringIO()
         couriers = [
@@ -409,7 +410,7 @@ class CourierMenuTests(unittest.TestCase):
 
         self.assertEqual(
             prompts,
-            ["Enter courier ID (blank to go back): "],
+            ["Choose a courier number (blank to go back): "],
         )
         self.assertNotIn("Enter a whole number.", output.getvalue())
 
