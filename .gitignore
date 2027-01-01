@@ -212,8 +212,7 @@ __marimo__/
 *.db-wal
 *.db-shm
 *.db-journal
-*.sqlite
-*.sqlite3
+*.sqlite*
 
 # Local environment and Python artifacts
 .env
