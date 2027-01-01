@@ -58,7 +58,7 @@ class CustomerAccountTests(unittest.TestCase):
         )
 
     def test_customer_menu_confirms_username_and_reports_invalid_password(self) -> None:
-        inputs = iter(["abc", "customer_1", "y", "0"])
+        inputs = iter(["abc", "customer_1", "asian", "y", "0"])
         passwords = iter(["wrong-password", "demo123"])
         prompts = []
         looked_up_usernames = []
@@ -105,6 +105,8 @@ class CustomerAccountTests(unittest.TestCase):
         self.assertIn("Password invalid, please enter the right password!", result)
         self.assertIn("Customer profile:", result)
         self.assertNotIn("Customer ID", result)
+        self.assertIn("Please answer y or n.", result)
+        self.assertNotIn("Customer selection cancelled.", result)
 
     def test_customer_can_retry_username_after_invalid_password(self) -> None:
         inputs = iter(["customer_1", "customer_1", "y", "0"])

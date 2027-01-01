@@ -522,8 +522,7 @@ def customer_menu(database_path: DatabasePath = None) -> None:
     _show_rows([customer], [
         ("Username", "username"), ("Name", "customer_name"), ("Email", "email"),
     ])
-    confirmation = input("Is this you? Continue as this customer? (y/n): ").strip().lower()
-    if confirmation not in {"y", "yes"}:
+    if not _confirm_yes_no("Is this you? Continue as this customer? (y/n): "):
         print("Customer selection cancelled.")
         return
 
