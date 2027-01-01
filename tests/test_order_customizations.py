@@ -224,12 +224,22 @@ class OrderCustomizationTests(unittest.TestCase):
         table_output = io.StringIO()
         with contextlib.redirect_stdout(table_output):
             cli._show_rows(
-                [{"total_amount": 22.41999999999998, "average_rating": 4.5}],
-                [("Total", "total_amount"), ("Avg rating", "average_rating")],
+                [{
+                    "total_amount": 22.41999999999998,
+                    "average_rating": 4.666666666666667,
+                    "average_delivery_minutes": 8.0,
+                }],
+                [
+                    ("Total", "total_amount"),
+                    ("Avg rating", "average_rating"),
+                    ("Avg minutes", "average_delivery_minutes"),
+                ],
             )
         self.assertIn("22.42", table_output.getvalue())
         self.assertNotIn("22.419999", table_output.getvalue())
-        self.assertIn("4.5", table_output.getvalue())
+        self.assertIn("4.67", table_output.getvalue())
+        self.assertIn("8", table_output.getvalue())
+        self.assertNotIn("8.00", table_output.getvalue())
 
     def test_extras_apply_only_to_the_requested_quantity(self) -> None:
         store_id = "CHAIN01_PATRA_01"

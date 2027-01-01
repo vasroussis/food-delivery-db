@@ -104,6 +104,7 @@ class CustomerAccountTests(unittest.TestCase):
         self.assertIn("Username exists, please enter the password!", result)
         self.assertIn("Password invalid, please enter the right password!", result)
         self.assertIn("Customer profile:", result)
+        self.assertNotIn("Customer ID", result)
 
     def test_customer_can_retry_username_after_invalid_password(self) -> None:
         inputs = iter(["customer_1", "customer_1", "y", "0"])

@@ -32,8 +32,12 @@ def _show_rows(rows: list[Any], columns: list[tuple[str, str]]) -> None:
     def display_value(key: str, value: Any) -> str:
         if value is None:
             return "N/A"
-        if key in monetary_fields and isinstance(value, (int, float)):
-            return f"{value:.2f}"
+        if isinstance(value, (int, float)):
+            formatted = f"{value:.2f}"
+            if key in monetary_fields:
+                return formatted
+            if isinstance(value, float):
+                return formatted.rstrip("0").rstrip(".")
         return str(value)
 
     widths = [
@@ -516,8 +520,7 @@ def customer_menu(database_path: DatabasePath = None) -> None:
 
     print("\nCustomer profile:")
     _show_rows([customer], [
-        ("Customer ID", "customer_id"), ("Username", "username"),
-        ("Name", "customer_name"), ("Email", "email"),
+        ("Username", "username"), ("Name", "customer_name"), ("Email", "email"),
     ])
     confirmation = input("Is this you? Continue as this customer? (y/n): ").strip().lower()
     if confirmation not in {"y", "yes"}:
@@ -752,18 +755,18 @@ def store_menu(database_path: DatabasePath = None) -> None:
             menu = services.get_store_menu(
                 store_id, **_database_options(database_path)
             )
-            _show_rows(menu, [("Product ID", "product_id"), ("Product", "name"), ("Price", "current_price")])
-            raw_product_id = input("Product ID (press Enter or 0 to cancel): ").strip()
-            if not raw_product_id or raw_product_id == "0":
+            product = _choose_indexed_row(
+                menu,
+                "Choose a product number (blank or 0 to cancel): ",
+                [
+                    ("Product", "name"), ("Category", "category"),
+                    ("Price", "current_price"),
+                ],
+                zero_to_cancel=True,
+                choice_label="#",
+            )
+            if product is None:
                 print("Price update cancelled.")
-                continue
-            try:
-                product_id = int(raw_product_id)
-            except ValueError:
-                print("Enter a product ID from the list, or press Enter to cancel.")
-                continue
-            if not any(product["product_id"] == product_id for product in menu):
-                print("Choose a product ID from the list.")
                 continue
 
             raw_price = input("New price (press Enter to cancel): ").strip()
@@ -779,7 +782,7 @@ def store_menu(database_path: DatabasePath = None) -> None:
                 continue
             _with_errors(
                 lambda: services.update_product_price(
-                    store_id, product_id, new_price,
+                    store_id, product["product_id"], new_price,
                     **_database_options(database_path),
                 )
             )
@@ -791,10 +794,11 @@ def store_menu(database_path: DatabasePath = None) -> None:
                 products,
                 "Choose a product to delete (blank to go back): ",
                 [
-                    ("Product ID", "product_id"), ("Product", "name"),
-                    ("Category", "category"), ("Price", "current_price"),
+                    ("Product", "name"), ("Category", "category"),
+                    ("Price", "current_price"),
                 ],
                 zero_to_cancel=True,
+                choice_label="#",
             )
             if product is not None and _confirm_yes_no(
                 f"Delete {product['name']}? Products in past orders cannot be deleted. (y/N): "

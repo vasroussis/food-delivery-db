@@ -32,7 +32,7 @@ class CliNavigationTests(unittest.TestCase):
             ],
         )
 
-    def test_store_selection_uses_displayed_number_not_database_id(self) -> None:
+    def test_store_and_product_selection_hide_database_ids(self) -> None:
         stores = [
             {"store_id": "internal-store-a", "name": "First Store"},
             {"store_id": "internal-store-b", "name": "Second Store"},
@@ -58,6 +58,48 @@ class CliNavigationTests(unittest.TestCase):
         self.assertNotIn("internal-store", store_output.getvalue())
         self.assertIn("Enter a listed number", store_output.getvalue())
         self.assertIn("Choose one of the listed numbers (1, 2)", store_output.getvalue())
+
+        store_rows = [{
+            "store_id": "internal-store",
+            "name": "Demo Store",
+            "cuisine_category": "Burgers",
+            "min_order": 5.0,
+        }]
+        products = [
+            {
+                "product_id": 202,
+                "name": "Alpha Burger",
+                "category": "Burgers",
+                "current_price": 10.0,
+            },
+            {
+                "product_id": 101,
+                "name": "Beta Burger",
+                "category": "Burgers",
+                "current_price": 9.5,
+            },
+        ]
+        product_inputs = iter(["1", "3", "2", "12.50", "4", "1", "y", "0"])
+        product_output = io.StringIO()
+        with (
+            patch.object(cli.services, "list_stores", return_value=store_rows),
+            patch.object(cli.services, "get_store_menu", return_value=products),
+            patch.object(cli.services, "update_product_price") as update_price,
+            patch.object(cli.services, "delete_product") as delete_product,
+            patch(
+                "builtins.input",
+                side_effect=lambda _prompt="": next(product_inputs),
+            ),
+            contextlib.redirect_stdout(product_output),
+        ):
+            cli.store_menu()
+
+        update_price.assert_called_once_with("internal-store", 101, 12.5)
+        delete_product.assert_called_once_with(202, "internal-store")
+        self.assertIn("| #", product_output.getvalue())
+        self.assertNotIn("Product ID", product_output.getvalue())
+        self.assertNotIn("101", product_output.getvalue())
+        self.assertNotIn("202", product_output.getvalue())
 
 
 if __name__ == "__main__":
