@@ -284,7 +284,7 @@ class CustomerAccountTests(unittest.TestCase):
         inputs = iter([
             "ada_l", "2", "Ada", "Lovelace", "customer_1", "abc", "ada_l",
             "ada@example.edu",
-            "+1 555 0100", "London", "St James's Square", "1", "SW1Y 4LB",
+            "+1 555 0100", "St James's Square", "1", "SW1Y 4LB",
             "y", "0",
         ])
         passwords = iter(["long-demo-password", "long-demo-password"])
@@ -333,6 +333,14 @@ class CustomerAccountTests(unittest.TestCase):
         )
         self.assertIn("Profile created successfully.", output.getvalue())
         self.assertIn("Ada Lovelace", output.getvalue())
+        self.assertNotIn("City (enter 0 to return to username): ", prompts)
+        with connect_database(self.database_path) as connection:
+            row = connection.execute(
+                "SELECT city FROM addresses WHERE customer_id = "
+                "(SELECT customer_id FROM customers WHERE username = ?)",
+                ("ada_l",),
+            ).fetchone()
+        self.assertEqual(row["city"], "Patras")
 
     def test_registration_can_return_to_username_prompt(self) -> None:
         get_customer = services.get_customer_by_username

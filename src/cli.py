@@ -292,10 +292,9 @@ def _register_customer(database_path: DatabasePath = None) -> Any | None:
             continue
         break
 
-    print("\nAdd your first delivery address")
-    address: dict[str, str] = {}
+    print("\nAdd your first delivery address in Patras")
+    address: dict[str, str] = {"city": "Patras"}
     for field, prompt in (
-        ("city", "City"),
         ("street", "Street"),
         ("number", "Street number"),
         ("postal_code", "Postal code"),

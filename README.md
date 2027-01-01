@@ -14,10 +14,8 @@ cd food-delivery-db
 ```
 
 The application uses a shared Turso libSQL database through the `libsql` Python
-driver. This keeps `db/schema.sql`, including its `CHECK`
-constraints and triggers, without a PostgreSQL schema rewrite. Both computers connect
-directly to the same persistent database; each new CLI query sees committed changes
-from the other computer.
+driver. Both computers connect directly to the same persistent database; each new CLI
+query sees committed changes from the other computer.
 
 1. Create a free Turso account and install its CLI, then create a libSQL database:
 
@@ -115,12 +113,11 @@ python -m unittest discover -s tests -v
 - Customer: submit one review per successfully delivered order.
 - Customers sign in with a username and password. New customers can create a profile with
   their name, username, email, password, phone, and first delivery address. Usernames
-  must be 5-30 characters and use letters, numbers, '.', '_' or '-'. The legacy Plus Code
-  field is left blank for new profiles; orders use the saved delivery address.
+  must be 5-30 characters and use letters, numbers, '.', '_' or '-'.
 - Analytics/Admin: view average customer ratings and delivered order value, submitted review
   comments, popular products and extras, and average pickup-to-delivery time per courier.
 
-## SQL and local benchmark deliverables
+## SQL examples and benchmark
 
 - [`db/crud_examples.sql`](db/crud_examples.sql) demonstrates `INSERT`, `SELECT`, `UPDATE`,
   and safe, repeatable `DELETE` operations, including trigger-calculated totals and
