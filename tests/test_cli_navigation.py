@@ -1,6 +1,5 @@
 import contextlib
 import io
-import os
 import unittest
 from unittest.mock import patch
 
@@ -8,32 +7,15 @@ from src import cli
 
 
 class CliNavigationTests(unittest.TestCase):
-    def test_page_advance_scrolls_instead_of_erasing_terminal_history(self) -> None:
-        class InteractiveOutput(io.StringIO):
-            def isatty(self) -> bool:
-                return True
-
-        output = InteractiveOutput()
-        with (
-            patch("src.cli.sys.stdout", output),
-            patch(
-                "src.cli.shutil.get_terminal_size",
-                return_value=os.terminal_size((80, 4)),
-            ),
-        ):
-            cli._advance_terminal_page()
-
-        self.assertEqual(output.getvalue(), "\n" * 4 + "\033[H")
-
-    def test_role_transitions_advance_the_terminal_page(self) -> None:
+    def test_role_navigation_and_store_choices_use_clean_numbers(self) -> None:
         inputs = iter(["4", "1", "0"])
         events = []
 
         with (
             patch.object(
                 cli,
-                "_advance_terminal_page",
-                side_effect=lambda: events.append("advance"),
+                "_show_page_separator",
+                side_effect=lambda: events.append("separator"),
             ),
             patch.object(cli, "analytics_menu", side_effect=lambda: events.append("analytics")),
             patch.object(cli, "customer_menu", side_effect=lambda: events.append("customer")),
@@ -44,8 +26,38 @@ class CliNavigationTests(unittest.TestCase):
 
         self.assertEqual(
             events,
-            ["advance", "analytics", "advance", "advance", "customer", "advance"],
+            [
+                "separator", "separator", "analytics",
+                "separator", "separator", "customer", "separator",
+            ],
         )
+
+    def test_store_selection_uses_displayed_number_not_database_id(self) -> None:
+        stores = [
+            {"store_id": "internal-store-a", "name": "First Store"},
+            {"store_id": "internal-store-b", "name": "Second Store"},
+        ]
+        store_inputs = iter(["invalid", "3", "2"])
+        store_output = io.StringIO()
+        with (
+            patch(
+                "builtins.input",
+                side_effect=lambda _prompt="": next(store_inputs),
+            ),
+            contextlib.redirect_stdout(store_output),
+        ):
+            selected_store = cli._choose_indexed_row(
+                stores,
+                "Choose a store number: ",
+                [("Name", "name")],
+                choice_label="#",
+            )
+
+        self.assertIs(selected_store, stores[1])
+        self.assertIn("| #", store_output.getvalue())
+        self.assertNotIn("internal-store", store_output.getvalue())
+        self.assertIn("Enter a listed number", store_output.getvalue())
+        self.assertIn("Choose one of the listed numbers (1, 2)", store_output.getvalue())
 
 
 if __name__ == "__main__":

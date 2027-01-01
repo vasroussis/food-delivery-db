@@ -3,9 +3,7 @@
 from collections.abc import Callable
 import getpass
 from pathlib import Path
-import shutil
 import sqlite3
-import sys
 from typing import Any
 
 import libsql
@@ -23,11 +21,23 @@ def _show_rows(rows: list[Any], columns: list[tuple[str, str]]) -> None:
         print("\nNo records found.\n")
         return
 
-    def display_value(value: Any) -> str:
-        return "N/A" if value is None else str(value)
+    monetary_fields = {
+        "current_price",
+        "delivered_order_value",
+        "min_order",
+        "total_amount",
+        "unit_price_snapshot",
+    }
+
+    def display_value(key: str, value: Any) -> str:
+        if value is None:
+            return "N/A"
+        if key in monetary_fields and isinstance(value, (int, float)):
+            return f"{value:.2f}"
+        return str(value)
 
     widths = [
-        max(len(header), *(len(display_value(row[key])) for row in rows))
+        max(len(header), *(len(display_value(key, row[key])) for row in rows))
         for header, key in columns
     ]
     border = "+" + "+".join("-" * (width + 2) for width in widths) + "+"
@@ -41,7 +51,7 @@ def _show_rows(rows: list[Any], columns: list[tuple[str, str]]) -> None:
     print(border)
     for row in rows:
         print("| " + " | ".join(
-            display_value(row[key]).ljust(widths[index])
+            display_value(key, row[key]).ljust(widths[index])
             for index, (_, key) in enumerate(columns)
         ) + " |")
     print(border)
@@ -117,6 +127,7 @@ def _choose_indexed_row(
     columns: list[tuple[str, str]],
     choice_numbers: list[int] | None = None,
     zero_to_cancel: bool = False,
+    choice_label: str = "No.",
 ) -> Any | None:
     if not rows:
         print("No records found.")
@@ -136,7 +147,7 @@ def _choose_indexed_row(
         for number, row in zip(choice_numbers, rows)
     ]
     rows_by_choice = dict(zip(choice_numbers, rows))
-    _show_rows(numbered_rows, [("No.", "choice"), *columns])
+    _show_rows(numbered_rows, [(choice_label, "choice"), *columns])
     listed_numbers = ", ".join(str(number) for number in choice_numbers)
     while True:
         selected = input(prompt).strip()
@@ -188,10 +199,22 @@ def _show_page_separator() -> None:
     print("\n" + "-" * 80 + "\n")
 
 
-def _advance_terminal_page() -> None:
-    if sys.stdout.isatty():
-        print("\n" * shutil.get_terminal_size().lines, end="")
-        print("\033[H", end="")
+def _show_customer_product_menu(products: list[dict[str, Any]]) -> None:
+    numbered_products = []
+    for number, product in enumerate(products, start=1):
+        extras = product["extras"]
+        numbered_products.append({
+            "number": number,
+            "name": product["name"],
+            "category": product["category"],
+            "price": f"{float(product['current_price']):.2f}",
+            "discount": f"{float(product['discount']):g}%",
+            "extras": f"{len(extras)} available" if extras else "-",
+        })
+    _show_rows(numbered_products, [
+        ("#", "number"), ("Name", "name"), ("Category", "category"),
+        ("Price", "price"), ("Discount", "discount"), ("Extras", "extras"),
+    ])
 
 
 def _read_required_text(prompt: str, instruction: str | None = None) -> str | None:
@@ -299,18 +322,30 @@ def _register_customer(database_path: DatabasePath = None) -> Any | None:
 
 
 def _collect_order_items(
-    database_path: DatabasePath = None,
+    products: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     items = []
+    products_by_number = dict(enumerate(products, start=1))
+    if not products_by_number:
+        print("No products are available at this store.")
+        return items
+
     while True:
-        raw_product_id = input("Product ID (press Enter or 0 to finish): ").strip()
-        if not raw_product_id or raw_product_id == "0":
+        raw_product_number = input(
+            "Product number (press Enter or 0 to finish): "
+        ).strip()
+        if not raw_product_number or raw_product_number == "0":
             break
         try:
-            product_id = int(raw_product_id)
+            product_number = int(raw_product_number)
         except ValueError:
-            print("Please enter a product ID or press Enter to finish.")
+            print("Enter a whole product number or press Enter to finish.")
             continue
+        product = products_by_number.get(product_number)
+        if product is None:
+            print(f"Choose a product number from 1 to {len(products_by_number)}.")
+            continue
+        product_id = int(product["product_id"])
 
         while True:
             quantity = _read_int("Quantity: ")
@@ -318,81 +353,98 @@ def _collect_order_items(
                 break
             print("Quantity must be a positive whole number.")
 
-        available_extras = services.get_product_extras(
-            product_id, **_database_options(database_path)
-        )
+        available_extras = product["extras"]
         customized_items = []
         remaining_quantity = quantity
         if available_extras:
-            _show_rows(available_extras, [
-                ("Extra ID", "extra_id"), ("Name", "name"), ("Price", "current_price"),
+            extras_by_number = dict(enumerate(available_extras, start=1))
+            numbered_extras = [
+                {
+                    "number": number,
+                    "name": extra["name"],
+                    "price": f"{float(extra['current_price']):.2f}",
+                }
+                for number, extra in extras_by_number.items()
+            ]
+            _show_rows(numbered_extras, [
+                ("#", "number"), ("Name", "name"), ("Price", "price"),
             ])
-            print(
-                "Choose extras and a quantity for each combination. "
-                "Press Enter when done; remaining servings will have no extras."
-            )
-            available_ids = {
-                int(extra["extra_id"])
-                for extra in available_extras
-            }
-            extra_names = {
-                int(extra["extra_id"]): str(extra["name"])
-                for extra in available_extras
-            }
+            if quantity > 1:
+                print(
+                    "Choose extras and a quantity for each combination. "
+                    "Press Enter when done; remaining servings will have no extras."
+                )
             available_options = ", ".join(
-                f"{extra['extra_id']} ({extra['name']})"
-                for extra in available_extras
+                f"{number} ({extra['name']})"
+                for number, extra in extras_by_number.items()
             )
             while True:
-                remaining_word = (
-                    "serving" if remaining_quantity == 1 else "servings"
-                )
-                raw_extras = input(
-                    f"Extras for the remaining {remaining_quantity} {remaining_word} "
-                    "(IDs separated by commas; Enter when done): "
-                ).strip()
-                if not raw_extras:
-                    break
-                try:
-                    extra_ids = [
-                        int(value.strip())
-                        for value in raw_extras.split(",")
-                        if value.strip()
-                    ]
-                except ValueError:
-                    print(f"Choose extras from the list: {available_options}.")
-                    continue
-                if not extra_ids or not set(extra_ids).issubset(available_ids):
-                    print(f"Choose extras from the list: {available_options}.")
-                    continue
-                extra_ids = list(dict.fromkeys(extra_ids))
-                selected_extra_names = ", ".join(
-                    extra_names[extra_id] for extra_id in extra_ids
-                )
-
-                while True:
+                if quantity == 1:
+                    extras_prompt = (
+                        "Extras (numbers separated by commas; Enter for none): "
+                    )
+                else:
                     remaining_word = (
                         "serving" if remaining_quantity == 1 else "servings"
                     )
-                    raw_customized_quantity = input(
-                        f"How many of the remaining {remaining_quantity} "
-                        f"{remaining_word} should "
-                        f"include {selected_extra_names}? (1-{remaining_quantity}): "
-                    ).strip()
-                    try:
-                        customized_quantity = int(raw_customized_quantity)
-                    except ValueError:
+                    extras_prompt = (
+                        f"Extras for the remaining {remaining_quantity} "
+                        f"{remaining_word} "
+                        "(numbers separated by commas; Enter when done): "
+                    )
+                raw_extras = input(extras_prompt).strip()
+                if not raw_extras:
+                    break
+                try:
+                    selected_numbers = [
+                        int(value.strip())
+                        for value in raw_extras.split(",")
+                    ]
+                except ValueError:
+                    print("Enter extra numbers separated by commas, such as 1,2.")
+                    continue
+                if len(set(selected_numbers)) != len(selected_numbers):
+                    print("Choose each extra number only once.")
+                    continue
+                if any(number not in extras_by_number for number in selected_numbers):
+                    print(f"Choose extras from the list: {available_options}.")
+                    continue
+                selected_extra_ids = [
+                    int(extras_by_number[number]["extra_id"])
+                    for number in selected_numbers
+                ]
+                selected_extra_names = ", ".join(
+                    str(extras_by_number[number]["name"])
+                    for number in selected_numbers
+                )
+
+                if remaining_quantity == 1:
+                    customized_quantity = 1
+                else:
+                    while True:
+                        remaining_word = (
+                            "serving" if remaining_quantity == 1 else "servings"
+                        )
+                        raw_customized_quantity = input(
+                            f"How many of the remaining {remaining_quantity} "
+                            f"{remaining_word} should "
+                            f"include {selected_extra_names}? "
+                            f"(1-{remaining_quantity}): "
+                        ).strip()
+                        try:
+                            customized_quantity = int(raw_customized_quantity)
+                        except ValueError:
+                            print(f"Enter a number from 1 to {remaining_quantity}.")
+                            continue
+                        if 1 <= customized_quantity <= remaining_quantity:
+                            break
                         print(f"Enter a number from 1 to {remaining_quantity}.")
-                        continue
-                    if 1 <= customized_quantity <= remaining_quantity:
-                        break
-                    print(f"Enter a number from 1 to {remaining_quantity}.")
 
                 customized_items.extend(
                     {
                         "product_id": product_id,
                         "quantity": 1,
-                        "extra_ids": extra_ids,
+                        "extra_ids": selected_extra_ids,
                     }
                     for _ in range(customized_quantity)
                 )
@@ -418,6 +470,7 @@ def _collect_order_items(
                 "quantity": remaining_quantity,
                 "extra_ids": [],
             })
+        print()
 
     return items
 
@@ -491,36 +544,23 @@ def customer_menu(database_path: DatabasePath = None) -> None:
             stores = services.list_stores(
                 cuisine, **_database_options(database_path)
             )
-            store_numbers = {
-                store["store_id"]: number
-                for number, store in enumerate(available_stores, start=1)
-            }
             store = _choose_indexed_row(stores, "Choose a store number (blank to go back): ", [
                 ("Name", "name"),
                 ("Cuisine", "cuisine_category"), ("Min order", "min_order"),
-            ], choice_numbers=[store_numbers[store["store_id"]] for store in stores])
+            ], choice_label="#")
             if store is None:
                 continue
             store_id = store["store_id"]
             menu = services.get_store_menu_with_extras(
                 store_id, **_database_options(database_path)
             )
-            _show_rows(menu, [
-                ("Product ID", "product_id"), ("Product", "name"),
-                ("Category", "category"), ("Price", "current_price"),
-                ("Description", "description"),
-            ])
-            for product in menu:
-                extras = product["extras"]
-                if extras:
-                    print(f"Extras for {product['name']}:")
-                    _show_rows(extras, [
-                        ("Extra ID", "extra_id"), ("Name", "name"), ("Price", "current_price"),
-                    ])
+            _show_customer_product_menu(menu)
+            if not menu:
+                continue
             if not _confirm_yes_no("Place an order at this store? (y/N): "):
                 _show_page_separator()
                 continue
-            items = _collect_order_items(database_path)
+            items = _collect_order_items(menu)
             addresses = services.get_customer_addresses(
                 customer["customer_id"], **_database_options(database_path)
             )
@@ -937,9 +977,8 @@ def run_cli(database_path: DatabasePath = None) -> None:
         if action is None:
             print("Choose an option from 0 to 5.")
             continue
-        _advance_terminal_page()
+        _show_page_separator()
         try:
             action()
         except (ValueError, KeyError, sqlite3.Error, libsql.Error) as error:
             print(f"Could not complete that action: {error}")
-        _advance_terminal_page()
