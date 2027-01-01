@@ -6,6 +6,13 @@ and the terminal interface is in `src/cli.py`.
 
 ## Shared cloud database setup
 
+Clone the repository and enter its directory:
+
+```powershell
+git clone https://github.com/vasroussis/food-delivery-db.git
+cd food-delivery-db
+```
+
 The application uses a shared Turso libSQL database through the `libsql` Python
 driver. This keeps `db/schema.sql`, including its `CHECK`
 constraints and triggers, without a PostgreSQL schema rewrite. Both computers connect
@@ -81,6 +88,14 @@ all shared changes.
 
 See the [Turso Python quickstart](https://docs.turso.tech/sdk/python/quickstart) and
 [Turso SQL compatibility reference](https://docs.turso.tech/sql-reference/compatibility).
+
+## Running tests
+
+The 34 unit tests run locally on SQLite and do not require Turso credentials:
+
+```powershell
+python -m unittest discover -s tests -v
+```
 
 ## Seed data and workflows
 
