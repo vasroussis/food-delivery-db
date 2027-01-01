@@ -713,13 +713,17 @@ def store_menu(database_path: DatabasePath = None) -> None:
             orders = services.get_store_orders(
                 store_id, **_database_options(database_path)
             )
-            _show_rows(orders, [
-                ("Order ID", "order_id"), ("Customer", "customer_name"),
+            numbered_orders = [
+                {"number": number, **dict(order)}
+                for number, order in enumerate(orders, start=1)
+            ]
+            _show_rows(numbered_orders, [
+                ("#", "number"), ("Customer", "customer_name"),
                 ("Date", "order_date"), ("Status", "status"), ("Total", "total_amount"),
                 ("Notes", "notes"),
             ])
-            for order in orders:
-                print(f"Items in order #{order['order_id']}:")
+            for number, order in enumerate(orders, start=1):
+                print(f"Items in order #{number}:")
                 _show_rows(services.get_order_items(
                     order["order_id"], **_database_options(database_path)
                 ), [
@@ -730,17 +734,22 @@ def store_menu(database_path: DatabasePath = None) -> None:
             orders = services.get_store_orders(
                 store_id, **_database_options(database_path)
             )
-            order = _choose_row(orders, "Order ID: ", "order_id", [
-                ("Order ID", "order_id"), ("Customer", "customer_name"),
-                ("Status", "status"),
-            ])
+            order = _choose_indexed_row(
+                orders,
+                "Choose an order number (blank to go back): ",
+                [
+                    ("Customer", "customer_name"), ("Date", "order_date"),
+                    ("Status", "status"), ("Total", "total_amount"),
+                ],
+                choice_label="#",
+            )
             if order is None:
                 continue
             next_status = {"Pending": "Preparing", "Preparing": "Ready"}.get(order["status"])
             if next_status is None:
-                print(f"Order #{order['order_id']} is already Ready.")
+                print("The selected order is already Ready.")
                 continue
-            print(f"Next status for order #{order['order_id']}: {next_status}")
+            print(f"Next status for selected order: {next_status}")
             confirmation = input("Apply this status? (Y/n): ").strip().lower()
             if confirmation in {"", "y", "yes"}:
                 _with_errors(

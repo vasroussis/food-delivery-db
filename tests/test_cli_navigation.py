@@ -101,6 +101,53 @@ class CliNavigationTests(unittest.TestCase):
         self.assertNotIn("101", product_output.getvalue())
         self.assertNotIn("202", product_output.getvalue())
 
+        orders = [
+            {
+                "order_id": 76001,
+                "customer_name": "Anna Vasilaki",
+                "order_date": "2027-01-01",
+                "status": "Ready",
+                "total_amount": 12.5,
+                "notes": "",
+            },
+            {
+                "order_id": 88002,
+                "customer_name": "Eleni Papadopoulou",
+                "order_date": "2027-01-02",
+                "status": "Pending",
+                "total_amount": 14.0,
+                "notes": "",
+            },
+        ]
+        order_inputs = iter(["1", "1", "2", "2", "y", "0"])
+        order_prompts = []
+        order_output = io.StringIO()
+
+        def fake_order_input(prompt: str = "") -> str:
+            order_prompts.append(prompt)
+            return next(order_inputs)
+
+        with (
+            patch.object(cli.services, "list_stores", return_value=store_rows),
+            patch.object(cli.services, "get_store_orders", return_value=orders),
+            patch.object(cli.services, "get_order_items", return_value=[]),
+            patch.object(cli.services, "update_order_status") as update_status,
+            patch("builtins.input", side_effect=fake_order_input),
+            contextlib.redirect_stdout(order_output),
+        ):
+            cli.store_menu()
+
+        update_status.assert_called_once_with("internal-store", 88002, "Preparing")
+        self.assertIn("Items in order #1:", order_output.getvalue())
+        self.assertIn("Items in order #2:", order_output.getvalue())
+        self.assertIn(
+            "Choose an order number (blank to go back): ",
+            order_prompts,
+        )
+        self.assertNotIn("Order ID", order_output.getvalue())
+        self.assertNotIn("76001", order_output.getvalue())
+        self.assertNotIn("88002", order_output.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
