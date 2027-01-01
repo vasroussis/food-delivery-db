@@ -1,1 +1,1 @@
-"""Application services and database access for the food ordering MVP."""
+"""Application services and database access for the food delivery platform."""

@@ -1,6 +1,6 @@
-# University Food Ordering and Delivery MVP
+# Food Delivery Platform
 
-A small, modular food ordering demo built with Python and SQLite-compatible SQL.
+A food ordering and delivery application built with Python and SQLite-compatible SQL.
 The schema and seed data are in `db/`, database operations are in `src/services.py`,
 and the terminal interface is in `src/cli.py`.
 
@@ -52,7 +52,7 @@ from the other computer.
      The command imports local records and refuses to import into a non-empty cloud
      database. Provide a different local file with
      `python -m src.database migrate path\to\delivery.db`.
-   - To start with the demo data instead:
+   - To start with the seeded sample data instead:
 
      ```powershell
      python -m src.database init
@@ -64,7 +64,7 @@ from the other computer.
    python main.py
    ```
 
-   Startup creates missing schema and seeds demo data only when the whole cloud
+   Startup creates missing schema and seeds sample data only when the whole cloud
    database is empty. It does not reset or overwrite existing records. Changes from
    either computer are committed to the shared database as actions are performed.
 
@@ -75,14 +75,14 @@ from the other computer.
    python main.py --local
    ```
 
-`python -m src.database reset` and **5) Reset demo database** in the CLI erase and
+`python -m src.database reset` and **5) Reset database to seed data** in the CLI erase and
 re-seed the shared database. Use either only when both teammates intend to discard
 all shared changes.
 
 See the [Turso Python quickstart](https://docs.turso.tech/sdk/python/quickstart) and
 [Turso SQL compatibility reference](https://docs.turso.tech/sql-reference/compatibility).
 
-## Demo data and workflows
+## Seed data and workflows
 
 - 14 stores, 10 categories, 87 products, and 18 extra ingredients across Patras-themed
   cuisines; the seed also includes 20 customers, 34 addresses, and 8 couriers.
@@ -118,11 +118,12 @@ See the [Turso Python quickstart](https://docs.turso.tech/sdk/python/quickstart)
   connects to Turso. The generated benchmark output is available in
   [`docs/benchmark_results.md`](docs/benchmark_results.md).
 
-Demo customer usernames are `customer_1`, `customer_2`, and `customer_3`; their demo password
-is `demo123`. Store and courier IDs are displayed in their respective menus. This is a demo
-login, not production-ready authentication. Customer passwords are stored as salted PBKDF2
-hashes. On startup, existing customer records without usernames are assigned
-`customer_<customer_id>`, and legacy plaintext passwords are upgraded to hashes.
+Seeded customer usernames are `customer_1`, `customer_2`, and `customer_3`; their sample
+password is `demo123`. Store and courier IDs are displayed in their respective menus.
+These seeded credentials are for evaluation only, not production authentication. Customer
+passwords are stored as salted PBKDF2 hashes. On startup, existing customer records without
+usernames are assigned `customer_<customer_id>`, and legacy plaintext passwords are upgraded
+to hashes.
 
 ## Database design notes
 

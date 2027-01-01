@@ -275,7 +275,7 @@ def initialize_database(
 
 
 def reset_database(database_path: DatabasePath = None) -> None:
-    """Drop all application tables in dependency order and restore the demo seed."""
+    """Drop all application tables in dependency order and restore the seed data."""
     with connect_database(database_path) as connection:
         connection.commit()
         tables = {
@@ -388,7 +388,7 @@ def main() -> None:
         type=Path,
         help="local SQLite database path (requires --local; default: local-demo.db)",
     )
-    commands.add_parser("reset", help="drop all shared data and restore demo data")
+    commands.add_parser("reset", help="drop all shared data and restore seed data")
     migrate_parser = commands.add_parser(
         "migrate", help="import a local SQLite database into an empty cloud database"
     )

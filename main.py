@@ -1,4 +1,4 @@
-"""Initialize the demo database and start the terminal application."""
+"""Initialize the database and start the food delivery application."""
 
 import argparse
 from pathlib import Path
@@ -8,7 +8,7 @@ from src.database import initialize_database
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run the food delivery demo.")
+    parser = argparse.ArgumentParser(description="Run the food delivery application.")
     parser.add_argument(
         "--local",
         action="store_true",
