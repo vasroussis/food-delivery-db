@@ -45,8 +45,8 @@
 | Store incoming orders by status       | 31.905              | 0.969            | 32.93x  | 97.0%     | SCAN -> SEARCH   |
 | Store menu and extras                 | 0.432               | 0.723            | 0.60x   | -67.4%    | SEARCH -> SEARCH |
 | Order details lines and extras        | 27.791              | 0.034            | 817.38x | 99.9%     | SCAN -> SEARCH   |
-| Courier ready and assigned deliveries | 26.351              | 0.213            | 123.71x | 99.2%     | SCAN -> SCAN     |
-| Store reviews and analytics           | 54.915              | 17.181           | 3.20x   | 68.7%     | SCAN -> SCAN     |
+| Courier ready and assigned deliveries | 26.351              | 0.213            | 123.71x | 99.2%     | SCAN -> SEARCH   |
+| Store reviews and analytics           | 54.915              | 17.181           | 3.20x   | 68.7%     | SCAN -> SEARCH   |
 
 ## Detailed EXPLAIN QUERY PLAN
 
