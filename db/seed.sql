@@ -479,8 +479,8 @@ SELECT
     CASE WHEN o.order_id % 5 = 0 THEN 3.50 ELSE 2.50 END,
     'Delivered',
     o.order_date,
-    o.order_date,
-    o.order_date
+    datetime(o.order_date, '+20 minutes'),
+    datetime(o.order_date, '+40 minutes')
 FROM orders AS o
 WHERE o.status = 'Completed' AND o.order_id >= 4;
 

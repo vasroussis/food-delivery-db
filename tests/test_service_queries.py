@@ -36,7 +36,7 @@ class ServiceQueryTests(unittest.TestCase):
             database_path=self.database_path,
         )
 
-    def test_store_analytics_separates_multiple_orders_and_reviews(self) -> None:
+    def test_store_and_courier_analytics(self) -> None:
         for rating in (2, 4):
             order_id = self._place_sample_order()
             with connect_database(self.database_path) as connection:
@@ -75,6 +75,13 @@ class ServiceQueryTests(unittest.TestCase):
         self.assertEqual(store["review_count"], 2)
         self.assertAlmostEqual(store["average_rating"], 3.0)
         self.assertAlmostEqual(store["delivered_order_value"], 45.25)
+        elena = next(
+            row
+            for row in analytics["delivery_times"]
+            if row["courier_id"] == 4
+        )
+        self.assertEqual(elena["completed_deliveries"], 8)
+        self.assertEqual(elena["average_delivery_minutes"], 20.0)
 
     def test_reset_database_drops_tables_with_foreign_keys_enabled(self) -> None:
         reset_database(self.database_path)

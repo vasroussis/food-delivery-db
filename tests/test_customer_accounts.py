@@ -57,12 +57,17 @@ class CustomerAccountTests(unittest.TestCase):
             services.authenticate_customer("customer_1", "wrong-password", self.database_path)
         )
 
-    def test_customer_menu_confirms_username_and_reports_invalid_password(self) -> None:
-        inputs = iter(["abc", "customer_1", "asian", "y", "0"])
+    def test_customer_menu_hides_review_order_id(self) -> None:
+        inputs = iter(["abc", "customer_1", "asian", "y", "3", "1", "3", "Great", "0"])
         passwords = iter(["wrong-password", "demo123"])
         prompts = []
         looked_up_usernames = []
         output = io.StringIO()
+        reviewable_order = {
+            "order_id": 91001,
+            "store_name": "Sakura Express",
+            "completed_at": "2027-01-02 14:11:26",
+        }
         get_customer = services.get_customer_by_username
         authenticate_customer = services.authenticate_customer
 
@@ -82,6 +87,12 @@ class CustomerAccountTests(unittest.TestCase):
                     username, password, self.database_path
                 ),
             ),
+            patch.object(
+                cli.services,
+                "get_reviewable_orders",
+                return_value=[reviewable_order],
+            ),
+            patch.object(cli.services, "add_review") as add_review,
             patch(
                 "builtins.input",
                 side_effect=lambda prompt="": prompts.append(prompt) or next(inputs),
@@ -107,6 +118,10 @@ class CustomerAccountTests(unittest.TestCase):
         self.assertNotIn("Customer ID", result)
         self.assertIn("Please answer y or n.", result)
         self.assertNotIn("Customer selection cancelled.", result)
+        self.assertNotIn("Order ID", result)
+        self.assertNotIn("91001", result)
+        self.assertIn("Thank you. Your review was submitted.", result)
+        add_review.assert_called_once_with(1, 91001, 3, "Great")
 
     def test_customer_can_retry_username_after_invalid_password(self) -> None:
         inputs = iter(["customer_1", "customer_1", "y", "0"])

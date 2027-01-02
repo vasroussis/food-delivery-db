@@ -570,7 +570,7 @@ def customer_menu(database_path: DatabasePath = None) -> None:
             order = _choose_indexed_row(
                 orders,
                 "Choose a delivered order to review (0 or blank to go back): ",
-                [("Order ID", "order_id"), ("Store", "store_name"), ("Delivered at", "completed_at")],
+                [("Store", "store_name"), ("Delivered at", "completed_at")],
                 zero_to_cancel=True,
             )
             if order is None:
@@ -593,7 +593,7 @@ def customer_menu(database_path: DatabasePath = None) -> None:
                     customer["customer_id"], order["order_id"], rating, comment,
                     **_database_options(database_path),
                 )
-                print(f"Thank you. Your review for order #{order['order_id']} was submitted.")
+                print("Thank you. Your review was submitted.")
 
             _with_errors(submit_review)
         elif choice == "4":
